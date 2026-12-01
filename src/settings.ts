@@ -1,7 +1,9 @@
-import { App, PluginSettingTab, Setting, Notice } from "obsidian";
-import HelloWorldPlugin from "./main";
+import { App, Notice, PluginSettingTab, Setting } from "obsidian";
+import type { ThemeDef, FolderRule } from "./themes";
+import ReadEasePlugin from "./main";
+import { FONT_OPTIONS } from "./fonts";
 
-export interface MyPluginSettings {
+export interface ReadEaseSettings {
   fontSize: number;
   lineHeight: number;
   letterSpacing: number;
@@ -18,7 +20,29 @@ export interface MyPluginSettings {
   deviceSettings: { [deviceId: string]: DeviceSettings };
   modalOpacity: number;
   themeCustomizations: { [themeName: string]: ThemeCustomization };  // 新增：每個主題的自訂值
+  // 護眼
+  autoTheme: AutoThemeMode;
+  autoLightTheme: string;
+  autoDarkTheme: string;
+  nightStart: string;   // "HH:MM"
+  nightEnd: string;     // "HH:MM"
+  warmFilter: number;   // 0–100
+  // 閱讀輔助
+  rulerMode: RulerMode;
+  rulerFollow: boolean;  // true = follow pointer, false = fixed in the middle
+  rulerLines: number;    // 1–3 lines tall
+  paragraphFocus: boolean;
+  // 自訂主題、依筆記套用、中文閱讀
+  customThemes: { [id: string]: ThemeDef };
+  noteThemes: boolean;
+  folderRules: FolderRule[];
+  cjkIndent: boolean;
+  verticalWriting: boolean;
+  applyInEditor: boolean;
 }
+
+export type AutoThemeMode = 'off' | 'system' | 'schedule';
+export type RulerMode = 'off' | 'highlight' | 'spotlight';
 
 export interface DeviceSettings {
   fontSize: number;
@@ -48,7 +72,7 @@ export interface ThemeCustomization {
   textAlign: string;
 }
 
-export const DEFAULT_SETTINGS: MyPluginSettings = {
+export const DEFAULT_SETTINGS: ReadEaseSettings = {
   fontSize: 16,
   lineHeight: 1.6,
   letterSpacing: 0,
@@ -64,7 +88,23 @@ export const DEFAULT_SETTINGS: MyPluginSettings = {
   textColor: '#2e3338',
   deviceSettings: {},
   modalOpacity: 0.5,
-  themeCustomizations: {}
+  themeCustomizations: {},
+  autoTheme: 'off',
+  autoLightTheme: 'original',
+  autoDarkTheme: 'night',
+  nightStart: '20:00',
+  nightEnd: '07:00',
+  warmFilter: 0,
+  rulerMode: 'off',
+  rulerFollow: true,
+  rulerLines: 1,
+  paragraphFocus: false,
+  customThemes: {},
+  noteThemes: true,
+  folderRules: [],
+  cjkIndent: false,
+  verticalWriting: false,
+  applyInEditor: false
 }
 
 export const PRESET_THEMES = {
@@ -100,7 +140,7 @@ export const PRESET_THEMES = {
     lineHeight: 1.6,
     letterSpacing: 0,
     darkMode: false,
-    fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
+    fontFamily: 'system-ui',
     fontWeight: 400,
     paragraphSpacing: 1.1,
     textAlign: 'left',
@@ -113,7 +153,7 @@ export const PRESET_THEMES = {
     lineHeight: 1.7,
     letterSpacing: 0.1,
     darkMode: false,
-    fontFamily: '"Times New Roman", serif',
+    fontFamily: '"Times New Roman", Times, serif',
     fontWeight: 400,
     paragraphSpacing: 1.3,
     textAlign: 'justify',
@@ -165,7 +205,7 @@ export const PRESET_THEMES = {
     lineHeight: 1.65,
     letterSpacing: 0.1,
     darkMode: true,
-    fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
+    fontFamily: 'system-ui',
     fontWeight: 400,
     paragraphSpacing: 1.2,
     textAlign: 'left',
@@ -213,19 +253,328 @@ export const PRESET_THEMES = {
   }
 };
 
-export class SampleSettingTab extends PluginSettingTab {
-  plugin: HelloWorldPlugin;
+export class ReadEaseSettingTab extends PluginSettingTab {
+  plugin: ReadEasePlugin;
 
-  constructor(app: App, plugin: HelloWorldPlugin) {
+  constructor(app: App, plugin: ReadEasePlugin) {
     super(app, plugin);
     this.plugin = plugin;
   }
 
-  display(): void {
-    const {containerEl} = this;
-    containerEl.empty();
+  // values typed into the "new custom theme" form; kept while the tab re-renders
+  private draft = { name: '', bg: '#ffffff', text: '#2e3338', dark: false };
 
-    containerEl.createEl('h2', {text: 'Reading Experience Settings'});
+  display(): void {
+    const s = this.plugin.settings;
+    this.draft = { name: '', bg: s.backgroundColor, text: s.textColor, dark: s.darkMode };
+    this.render();
+  }
+
+  private themeChoices(): Record<string, string> {
+    const out: Record<string, string> = {};
+    Object.entries(this.plugin.allThemes()).forEach(([key, theme]) => { out[key] = theme.name; });
+    return out;
+  }
+
+  private renderCustomThemes(containerEl: HTMLElement): void {
+    const plugin = this.plugin;
+    const d = this.draft;
+    new Setting(containerEl).setName('Custom themes').setHeading();
+
+    new Setting(containerEl)
+      .setName('Theme name')
+      .setDesc('A new theme keeps your current font, spacing and layout, and uses the colors below')
+      .addText(text => text
+        .setPlaceholder('My theme')
+        .setValue(d.name)
+        .onChange((v) => { d.name = v; }));
+    new Setting(containerEl)
+      .setName('Background color')
+      .addColorPicker(cp => cp.setValue(d.bg).onChange((v) => { d.bg = v; }));
+    new Setting(containerEl)
+      .setName('Text color')
+      .addColorPicker(cp => cp.setValue(d.text).onChange((v) => { d.text = v; }));
+    new Setting(containerEl)
+      .setName('Dark theme')
+      .setDesc('Mark it dark so links and the reading ruler use light-on-dark colors')
+      .addToggle(t => t.setValue(d.dark).onChange((v) => { d.dark = v; }));
+    new Setting(containerEl)
+      .addButton(b => b
+        .setButtonText('Save as new theme')
+        .setCta()
+        .onClick(async () => {
+          if (await plugin.createCustomTheme(d.name, d.bg, d.text, d.dark)) {
+            d.name = '';
+            this.render();
+          }
+        }));
+
+    const custom = Object.entries(plugin.settings.customThemes);
+    custom.forEach(([id, theme]) => {
+      new Setting(containerEl)
+        .setName(theme.name)
+        .setDesc(plugin.settings.currentTheme === id ? 'In use' : '')
+        .addExtraButton(b => b
+          .setIcon('trash')
+          .setTooltip('Delete')
+          .onClick(async () => {
+            await plugin.deleteCustomTheme(id);
+            this.render();
+          }));
+    });
+
+    const area = containerEl.createEl('textarea', {
+      cls: 'readease-share-area',
+      attr: { rows: '6', placeholder: 'Exported theme text appears here. Paste text here to import.' }
+    });
+    new Setting(containerEl)
+      .setName('Share themes')
+      .setDesc('Export puts all your custom themes into the box as text. Paste theme text into the box and choose import to add themes from another device.')
+      .addButton(b => b
+        .setButtonText('Export')
+        .onClick(() => {
+          const text = plugin.exportThemes();
+          if (!text) { new Notice('No custom themes to export'); return; }
+          area.value = text;
+          area.select();
+        }))
+      .addButton(b => b
+        .setButtonText('Import')
+        .onClick(async () => {
+          if (await plugin.importThemes(area.value)) this.render();
+        }));
+  }
+
+  private renderChinese(containerEl: HTMLElement): void {
+    const s = this.plugin.settings;
+    new Setting(containerEl).setName('Chinese reading').setHeading();
+
+    new Setting(containerEl)
+      .setName('First-line indent')
+      .setDesc('Indent the first line of each paragraph by two characters in reading view')
+      .addToggle(t => t.setValue(s.cjkIndent).onChange(async (v) => {
+        s.cjkIndent = v;
+        await this.plugin.saveSettings();
+        this.plugin.applyStyles();
+      }));
+
+    new Setting(containerEl)
+      .setName('Vertical writing')
+      .setDesc('Experimental. Lay out reading view top to bottom, right to left. Scroll sideways, and the reading ruler is hidden.')
+      .addToggle(t => t.setValue(s.verticalWriting).onChange(async (v) => {
+        s.verticalWriting = v;
+        await this.plugin.saveSettings();
+        this.plugin.applyStyles();
+      }));
+  }
+
+  private renderEditing(containerEl: HTMLElement): void {
+    const s = this.plugin.settings;
+    new Setting(containerEl).setName('Editing mode').setHeading();
+
+    new Setting(containerEl)
+      .setName('Apply in editing mode')
+      .setDesc('Use the theme colors, font, size, line height, letter spacing, alignment, line width and margins in the editor too (source mode and live preview). Code is left alone. The reading ruler, paragraph focus and vertical writing stay in reading view.')
+      .addToggle(t => t.setValue(s.applyInEditor).onChange(async (v) => {
+        s.applyInEditor = v;
+        await this.plugin.saveSettings();
+        this.plugin.applyStyles();
+      }));
+  }
+
+  private renderNoteThemes(containerEl: HTMLElement): void {
+    const plugin = this.plugin;
+    const s = plugin.settings;
+    new Setting(containerEl).setName('Per-note themes').setHeading();
+
+    new Setting(containerEl)
+      .setName('Apply themes by note')
+      .setDesc('A note can pick its theme with the readease-theme property, or by sitting in a folder with a rule below. The previous theme returns when you leave. Two commands in the command palette set or remove the property for you.')
+      .addToggle(t => t.setValue(s.noteThemes).onChange(async (v) => {
+        s.noteThemes = v;
+        await plugin.saveSettings();
+        plugin.applyNoteTheme();
+      }));
+
+    s.folderRules.forEach((rule, index) => {
+      new Setting(containerEl)
+        .addText(text => text
+          .setPlaceholder('Folder path')
+          .setValue(rule.folder)
+          .onChange(async (v) => {
+            rule.folder = v.trim().replace(/^\/+|\/+$/g, '');
+            await plugin.saveSettings();
+            plugin.applyNoteTheme();
+          }))
+        .addDropdown(dd => dd
+          .addOptions(this.themeChoices())
+          .setValue(rule.theme)
+          .onChange(async (v) => {
+            rule.theme = v;
+            await plugin.saveSettings();
+            plugin.applyNoteTheme();
+          }))
+        .addExtraButton(b => b
+          .setIcon('trash')
+          .setTooltip('Delete rule')
+          .onClick(async () => {
+            s.folderRules.splice(index, 1);
+            await plugin.saveSettings();
+            plugin.applyNoteTheme();
+            this.render();
+          }));
+    });
+
+    new Setting(containerEl)
+      .addButton(b => b
+        .setButtonText('Add folder rule')
+        .onClick(async () => {
+          s.folderRules.push({ folder: '', theme: 'original' });
+          await plugin.saveSettings();
+          this.render();
+        }));
+  }
+
+  private renderEyeCare(containerEl: HTMLElement): void {
+    const s = this.plugin.settings;
+    new Setting(containerEl).setName('Eye care').setHeading();
+
+    new Setting(containerEl)
+      .setName('Auto theme')
+      .setDesc('Switch theme by the system light or dark mode, or by the time of day')
+      .addDropdown(dd => dd
+        .addOptions({ off: 'Off', system: 'Follow system', schedule: 'By time' })
+        .setValue(s.autoTheme)
+        .onChange(async (v) => {
+          s.autoTheme = v as AutoThemeMode;
+          await this.plugin.saveSettings();
+          this.plugin.checkAutoTheme(true);
+          this.render();
+        }));
+
+    if (s.autoTheme !== 'off') {
+      const choices = this.themeChoices();
+      new Setting(containerEl)
+        .setName('Light theme')
+        .setDesc(s.autoTheme === 'system' ? 'Used when Obsidian is in light mode' : 'Used during the day')
+        .addDropdown(dd => dd
+          .addOptions(choices)
+          .setValue(s.autoLightTheme)
+          .onChange(async (v) => {
+            s.autoLightTheme = v;
+            await this.plugin.saveSettings();
+            this.plugin.checkAutoTheme(true);
+          }));
+      new Setting(containerEl)
+        .setName('Dark theme')
+        .setDesc(s.autoTheme === 'system' ? 'Used when Obsidian is in dark mode' : 'Used at night')
+        .addDropdown(dd => dd
+          .addOptions(choices)
+          .setValue(s.autoDarkTheme)
+          .onChange(async (v) => {
+            s.autoDarkTheme = v;
+            await this.plugin.saveSettings();
+            this.plugin.checkAutoTheme(true);
+          }));
+    }
+
+    if (s.autoTheme === 'schedule') {
+      new Setting(containerEl)
+        .setName('Night starts')
+        .setDesc('Time of day when the dark theme begins (24-hour clock)')
+        .addText(text => {
+          text.inputEl.type = 'time';
+          text.setValue(s.nightStart).onChange(async (v) => {
+            if (!v) return;
+            s.nightStart = v;
+            await this.plugin.saveSettings();
+            this.plugin.checkAutoTheme(true);
+          });
+        });
+      new Setting(containerEl)
+        .setName('Night ends')
+        .setDesc('Time of day when the light theme returns')
+        .addText(text => {
+          text.inputEl.type = 'time';
+          text.setValue(s.nightEnd).onChange(async (v) => {
+            if (!v) return;
+            s.nightEnd = v;
+            await this.plugin.saveSettings();
+            this.plugin.checkAutoTheme(true);
+          });
+        });
+    }
+
+    new Setting(containerEl)
+      .setName('Warm filter')
+      .setDesc('Add a warm tint over the whole screen to reduce blue light (0 = off)')
+      .addSlider(slider => slider
+        .setLimits(0, 100, 5)
+        .setValue(s.warmFilter)
+        .onChange(async (v) => {
+          s.warmFilter = v;
+          await this.plugin.saveSettings();
+          this.plugin.applyStyles();
+        }));
+  }
+
+  private renderReadingAids(containerEl: HTMLElement): void {
+    const s = this.plugin.settings;
+    new Setting(containerEl).setName('Reading aids').setHeading();
+
+    new Setting(containerEl)
+      .setName('Reading ruler')
+      .setDesc('Follow your pointer with a line guide in reading view. On mobile it stays in the middle of the screen. Highlight tints the current line, while spotlight dims everything else.')
+      .addDropdown(dd => dd
+        .addOptions({ off: 'Off', highlight: 'Highlight', spotlight: 'Spotlight' })
+        .setValue(s.rulerMode)
+        .onChange(async (v) => {
+          s.rulerMode = v as RulerMode;
+          await this.plugin.saveSettings();
+          this.plugin.applyStyles();
+        }));
+
+    new Setting(containerEl)
+      .setName('Follow pointer')
+      .setDesc('Turn off to keep the ruler fixed in the middle of the page. On mobile it is always fixed.')
+      .addToggle(toggle => toggle
+        .setValue(s.rulerFollow)
+        .onChange(async (v) => {
+          s.rulerFollow = v;
+          await this.plugin.saveSettings();
+          this.plugin.applyStyles();
+        }));
+
+    new Setting(containerEl)
+      .setName('Ruler height')
+      .setDesc('How many lines the ruler covers')
+      .addDropdown(dd => dd
+        .addOptions({ '1': '1 line', '2': '2 lines', '3': '3 lines' })
+        .setValue(String(s.rulerLines))
+        .onChange(async (v) => {
+          s.rulerLines = Number(v);
+          await this.plugin.saveSettings();
+          this.plugin.applyStyles();
+        }));
+
+    new Setting(containerEl)
+      .setName('Paragraph focus')
+      .setDesc('In reading view, fade every block except the one under your pointer')
+      .addToggle(toggle => toggle
+        .setValue(s.paragraphFocus)
+        .onChange(async (v) => {
+          s.paragraphFocus = v;
+          await this.plugin.saveSettings();
+          this.plugin.applyStyles();
+        }));
+  }
+
+  private render(): void {
+    const {containerEl} = this;
+    // Rebuilding the tab would otherwise jump back to the top
+    const scroller = containerEl.closest<HTMLElement>('.vertical-tab-content') ?? containerEl;
+    const scrollTop = scroller.scrollTop;
+    containerEl.empty();
 
     containerEl.createEl('p', {
       text: `Current device: ${this.plugin.getDeviceId()}`,
@@ -239,44 +588,40 @@ export class SampleSettingTab extends PluginSettingTab {
       .addSlider(slider => slider
         .setLimits(0.3, 1.0, 0.05)
         .setValue(this.plugin.settings.modalOpacity)
-        .setDynamicTooltip()
         .onChange(async (value) => {
           this.plugin.settings.modalOpacity = value;
           await this.plugin.saveSettings();
         }));
 
     // 預設主題選擇
-    containerEl.createEl('h3', {text: 'Themes'});
+    new Setting(containerEl).setName('Themes').setHeading();
     
     const currentTheme = this.plugin.settings.currentTheme;
     const hasCustomization = !!this.plugin.settings.themeCustomizations[currentTheme];
     
     if (hasCustomization) {
-      const notice = containerEl.createEl('p', {
-        text: `⚠️ Theme "${PRESET_THEMES[currentTheme as keyof typeof PRESET_THEMES]?.name}" has custom settings. Double-click it to reset.`,
-        cls: 'setting-item-description'
+      containerEl.createEl('p', {
+        text: `⚠️ Theme "${this.plugin.allThemes()[currentTheme]?.name}" has custom settings. Double-click it to reset.`,
+        cls: ['setting-item-description', 'readease-settings-note']
       });
-      notice.style.cssText = 'color: var(--text-accent); margin-bottom: 10px;';
     }
     
-    const themeContainer = containerEl.createDiv({ cls: 'theme-buttons-container' });
-    themeContainer.style.cssText = 'display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 20px;';
+    const themeContainer = containerEl.createDiv({ cls: 'readease-settings-theme-grid' });
 
-    Object.entries(PRESET_THEMES).forEach(([key, theme]) => {
+    Object.entries(this.plugin.allThemes()).forEach(([key, theme]) => {
       const hasThemeCustom = !!this.plugin.settings.themeCustomizations[key];
+      const isActive = this.plugin.settings.currentTheme === key;
       const btn = themeContainer.createEl('button', {
         text: theme.name + (hasThemeCustom ? ' *' : ''),
-        cls: this.plugin.settings.currentTheme === key ? 'mod-cta' : ''
+        cls: isActive
+          ? ['readease-settings-theme-btn', 'is-active']
+          : ['readease-settings-theme-btn']
       });
-      btn.style.cssText = `
-        padding: 10px; 
-        border-radius: 6px;
-        background-color: ${theme.backgroundColor};
-        color: ${theme.textColor};
-        border: 2px solid ${this.plugin.settings.currentTheme === key ? 'var(--interactive-accent)' : 'transparent'};
-        font-size: 12px;
-      `;
-      
+      btn.setCssProps({
+        '--readease-btn-bg': theme.backgroundColor,
+        '--readease-btn-fg': theme.textColor
+      });
+
       let lastClickTime = 0;
       btn.onclick = async () => {
         const now = Date.now();
@@ -286,16 +631,23 @@ export class SampleSettingTab extends PluginSettingTab {
         if (key === this.plugin.settings.currentTheme && isDoubleClick) {
           // 雙擊當前主題 → 重置為預設值
           await this.plugin.resetCurrentTheme();
-          this.display();
+          this.render();
         } else {
           // 切換到其他主題（或單擊當前主題）
           await this.plugin.switchTheme(key);
-          this.display();
+          this.render();
         }
       };
     });
 
-    containerEl.createEl('h3', {text: 'Custom Settings'});
+    this.renderCustomThemes(containerEl);
+    this.renderEyeCare(containerEl);
+    this.renderReadingAids(containerEl);
+    this.renderChinese(containerEl);
+    this.renderEditing(containerEl);
+    this.renderNoteThemes(containerEl);
+
+    new Setting(containerEl).setName('Appearance').setHeading();
 
     // 所有設定項
     new Setting(containerEl)
@@ -304,7 +656,6 @@ export class SampleSettingTab extends PluginSettingTab {
       .addSlider(slider => slider
         .setLimits(12, 32, 1)
         .setValue(this.plugin.settings.fontSize)
-        .setDynamicTooltip()
         .onChange(async (value) => {
           this.plugin.settings.fontSize = value;
           this.plugin.saveThemeCustomization();
@@ -316,71 +667,10 @@ export class SampleSettingTab extends PluginSettingTab {
       .setName('Font family')
       .setDesc('Choose your reading font (30+ options)')
       .addDropdown(dropdown => {
-        // ── 設計感 Sans（† = 系統字體）──
-        dropdown.addOption('system-ui', 'System UI †');
-        dropdown.addOption('"Futura", "Futura PT", "Century Gothic", sans-serif', 'Futura †');
-        dropdown.addOption('"Avenir Next", Avenir, sans-serif', 'Avenir †');
-        dropdown.addOption('"Helvetica Neue", Helvetica, Arial, sans-serif', 'Helvetica Neue †');
-        dropdown.addOption('"Gill Sans", "Gill Sans MT", Calibri, sans-serif', 'Gill Sans †');
-        dropdown.addOption('"Optima", "Segoe UI", sans-serif', 'Optima †');
-        dropdown.addOption('"Proxima Nova", "Montserrat", sans-serif', 'Proxima Nova †');
-        dropdown.addOption('"DIN Next", "DIN", "Arial Narrow", sans-serif', 'DIN †');
-        dropdown.addOption('"Myriad Pro", "Trebuchet MS", sans-serif', 'Myriad Pro †');
-        dropdown.addOption('"Brandon Grotesque", "Nunito", sans-serif', 'Brandon Grotesque †');
-        dropdown.addOption('"Trade Gothic", "Franklin Gothic Medium", sans-serif', 'Trade Gothic †');
-        dropdown.addOption('"Univers", Arial, sans-serif', 'Univers †');
-        // ── 現代無襯線（Web Fonts）──
-        dropdown.addOption('"Inter", -apple-system, sans-serif', 'Inter');
-        dropdown.addOption('"Roboto", "Noto Sans", sans-serif', 'Roboto');
-        dropdown.addOption('"Open Sans", "Source Sans Pro", sans-serif', 'Open Sans');
-        dropdown.addOption('"Lato", sans-serif', 'Lato');
-        dropdown.addOption('"Raleway", sans-serif', 'Raleway');
-        dropdown.addOption('"Poppins", sans-serif', 'Poppins');
-        dropdown.addOption('"Work Sans", sans-serif', 'Work Sans');
-        dropdown.addOption('"Nunito", sans-serif', 'Nunito');
-        dropdown.addOption('"DM Sans", sans-serif', 'DM Sans');
-        dropdown.addOption('"Outfit", sans-serif', 'Outfit');
-        dropdown.addOption('"Manrope", sans-serif', 'Manrope');
-        dropdown.addOption('"Plus Jakarta Sans", sans-serif', 'Plus Jakarta Sans');
-        dropdown.addOption('"Karla", sans-serif', 'Karla');
-        dropdown.addOption('"Cabin", sans-serif', 'Cabin');
-        // ── 襯線體（† = 系統字體）──
-        dropdown.addOption('Georgia, serif', 'Georgia †');
-        dropdown.addOption('Garamond, "EB Garamond", serif', 'Garamond †');
-        dropdown.addOption('"Baskerville", "Libre Baskerville", serif', 'Baskerville †');
-        dropdown.addOption('"Palatino Linotype", "Book Antiqua", Palatino, serif', 'Palatino †');
-        dropdown.addOption('"Times New Roman", Times, serif', 'Times New Roman †');
-        dropdown.addOption('"Didot", "Bodoni MT", serif', 'Didot / Bodoni †');
-        dropdown.addOption('"Hoefler Text", "Baskerville Old Face", serif', 'Hoefler Text †');
-        dropdown.addOption('"Caslon", "Big Caslon", "Libre Caslon Text", serif', 'Caslon †');
-        dropdown.addOption('"Merriweather", Georgia, serif', 'Merriweather');
-        dropdown.addOption('"Lora", serif', 'Lora');
-        dropdown.addOption('"Playfair Display", "Didot", serif', 'Playfair Display');
-        dropdown.addOption('"Cormorant Garamond", Garamond, serif', 'Cormorant Garamond');
-        dropdown.addOption('"Spectral", Georgia, serif', 'Spectral');
-        dropdown.addOption('"Crimson Text", Georgia, serif', 'Crimson Text');
-        // ── 中文字體（全部 †）──
-        dropdown.addOption('-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif', 'PingFang SC / 微軟雅黑 †');
-        dropdown.addOption('"PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif', 'PingFang TC / 微軟正黑體 †');
-        dropdown.addOption('"Noto Sans TC", "Noto Sans SC", sans-serif', 'Noto Sans TC / SC †');
-        dropdown.addOption('"Source Han Sans", "Noto Sans CJK", "思源黑體", sans-serif', 'Source Han Sans / 思源黑體 †');
-        dropdown.addOption('"Source Han Serif", "Noto Serif CJK", "思源宋體", serif', 'Source Han Serif / 思源宋體 †');
-        dropdown.addOption('"Hiragino Sans GB", "Heiti SC", "STHeiti", sans-serif', 'Hiragino / 黑體 †');
-        dropdown.addOption('"STSong", "Songti SC", SimSun, serif', 'Songti / 宋體 †');
-        dropdown.addOption('"STKaiti", "Kaiti SC", KaiTi, serif', 'Kaiti / 楷體 †');
-        dropdown.addOption('"STFangsong", FangSong, serif', 'Fangsong / 仿宋 †');
-        dropdown.addOption('"LiSu", "STLiSu", serif', 'LiSu / 隸書 †');
-        dropdown.addOption('"STXingkai", "Xingkai SC", serif', 'Xingkai / 行楷 †');
-        dropdown.addOption('"STZhongsong", "Zhongsong", serif', 'Zhongsong / 中宋 †');
-        // ── 等寬字體 ──
-        dropdown.addOption('Consolas, "Monaco", "Courier New", monospace', 'Consolas / Monaco †');
-        dropdown.addOption('"Cascadia Code", "Cascadia Mono", monospace', 'Cascadia Code †');
-        dropdown.addOption('"SF Mono", Menlo, monospace', 'SF Mono / Menlo †');
-        dropdown.addOption('"Fira Code", "Source Code Pro", monospace', 'Fira Code');
-        dropdown.addOption('"JetBrains Mono", monospace', 'JetBrains Mono');
-        dropdown.addOption('"Inconsolata", monospace', 'Inconsolata');
-        dropdown.addOption('"IBM Plex Mono", monospace', 'IBM Plex Mono');
-        dropdown.addOption('"Courier Prime", "Courier New", monospace', 'Courier Prime');
+        FONT_OPTIONS.forEach(opt => { dropdown.addOption(opt.value, opt.display); });
+        if (!FONT_OPTIONS.some(o => o.value === this.plugin.settings.fontFamily)) {
+          dropdown.addOption(this.plugin.settings.fontFamily, 'Custom font');
+        }
 
         dropdown.setValue(this.plugin.settings.fontFamily);
         dropdown.onChange(async (value) => {
@@ -395,11 +685,10 @@ export class SampleSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName('Font weight')
-      .setDesc('Text thickness (300=Light, 400=Regular, 600=Semibold, 700=Bold)')
+      .setDesc('Text thickness (300 = light, 400 = regular, 600 = semibold, 700 = bold)')
       .addSlider(slider => slider
         .setLimits(300, 700, 100)
         .setValue(this.plugin.settings.fontWeight)
-        .setDynamicTooltip()
         .onChange(async (value) => {
           this.plugin.settings.fontWeight = value;
           this.plugin.saveThemeCustomization();
@@ -413,7 +702,6 @@ export class SampleSettingTab extends PluginSettingTab {
       .addSlider(slider => slider
         .setLimits(1.0, 2.5, 0.1)
         .setValue(this.plugin.settings.lineHeight)
-        .setDynamicTooltip()
         .onChange(async (value) => {
           this.plugin.settings.lineHeight = value;
           this.plugin.saveThemeCustomization();
@@ -427,7 +715,6 @@ export class SampleSettingTab extends PluginSettingTab {
       .addSlider(slider => slider
         .setLimits(0.5, 2.5, 0.1)
         .setValue(this.plugin.settings.paragraphSpacing)
-        .setDynamicTooltip()
         .onChange(async (value) => {
           this.plugin.settings.paragraphSpacing = value;
           this.plugin.saveThemeCustomization();
@@ -441,7 +728,6 @@ export class SampleSettingTab extends PluginSettingTab {
       .addSlider(slider => slider
         .setLimits(-1, 3, 0.1)
         .setValue(this.plugin.settings.letterSpacing)
-        .setDynamicTooltip()
         .onChange(async (value) => {
           this.plugin.settings.letterSpacing = value;
           this.plugin.saveThemeCustomization();
@@ -455,7 +741,6 @@ export class SampleSettingTab extends PluginSettingTab {
       .addSlider(slider => slider
         .setLimits(0, 1200, 50)
         .setValue(this.plugin.settings.maxWidth)
-        .setDynamicTooltip()
         .onChange(async (value) => {
           this.plugin.settings.maxWidth = value;
           this.plugin.saveThemeCustomization();
@@ -469,7 +754,6 @@ export class SampleSettingTab extends PluginSettingTab {
       .addSlider(slider => slider
         .setLimits(0, 100, 5)
         .setValue(this.plugin.settings.pageMargin)
-        .setDynamicTooltip()
         .onChange(async (value) => {
           this.plugin.settings.pageMargin = value;
           this.plugin.saveThemeCustomization();
@@ -498,10 +782,12 @@ export class SampleSettingTab extends PluginSettingTab {
       .setDesc('Reset current theme to its default values')
       .addButton(button => button
         .setButtonText('Reset')
-        .setWarning()
         .onClick(async () => {
           await this.plugin.resetCurrentTheme();
-          this.display();
-        }));
+          this.render();
+        })
+        .buttonEl.addClass('mod-warning'));
+
+    scroller.scrollTop = scrollTop;
   }
 }

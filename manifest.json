@@ -1,11 +1,11 @@
 {
-  "id": "readease",
-  "name": "ReadEase",
-  "version": "1.0.0",
-  "minAppVersion": "1.0.0",
-  "description": "Customise your reading view with fonts, themes, spacing and more via a glass-like floating panel.",
-  "author": "LCPYM",
-  "authorUrl": "https://buymeacoffee.com/lcpym",
-  "fundingUrl": "https://buymeacoffee.com/lcpym",
-  "isDesktopOnly": false
+	"id": "readease",
+	"name": "ReadEase",
+	"version": "1.1.0",
+	"minAppVersion": "1.4.4",
+	"description": "Customize the reading view and editor with themes, fonts, spacing, eye care and reading aids from a floating panel.",
+	"author": "LCPYM",
+	"authorUrl": "https://github.com/LCPYM",
+	"fundingUrl": "https://buymeacoffee.com/lcpym",
+	"isDesktopOnly": false
 }

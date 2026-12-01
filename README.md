@@ -1,5 +1,7 @@
 # ReadEase — Obsidian Reading Experience Plugin
 
+[English](README.md) | [繁體中文](ZH-README.md)
+
 > **Transform your Obsidian reading view into a beautifully customised reading environment.**
 
 ReadEase gives you a floating settings panel to control every aspect of your reading experience — fonts, spacing, themes, and more — without ever leaving the page you're reading.
@@ -44,6 +46,27 @@ Switch instantly between curated themes designed for different moods and lightin
 - **Page margin** — 0px to 100px
 - **Text alignment** — Left, Justify, Center
 
+### 🌙 Eye Care
+- **Auto theme** — switch themes by Obsidian's light/dark mode, or by a daily schedule (for example 20:00–07:00)
+- **Warm filter** — a slider that adds a warm tint over the screen to reduce blue light
+
+### 🔎 Reading Aids
+- **Reading ruler** — 1 to 3 lines tall, follows your pointer in reading view or stays fixed in the middle; *Highlight* tints the current line, *Spotlight* dims everything else (on mobile it stays in the middle of the screen)
+- **Paragraph focus** — fades every block except the one you are reading
+- **Readable fonts** — Atkinson Hyperlegible and Lexend, both designed for easier reading
+
+### 🎭 Custom Themes & Per-Note Themes
+- **Custom themes** — save your current typography with your own background and text colors; delete them any time
+- **Export / import** — share themes as plain text between devices or friends
+- **Per-note themes** — set the `readease-theme` property on a note, or add folder rules; the previous theme returns when you leave. Two commands set or remove the property for you
+
+### 🀄 Chinese Reading
+- **First-line indent** — indent paragraphs by two characters in reading view
+- **Vertical writing** *(experimental)* — right-to-left vertical layout in reading view
+
+### ✏️ Editing Mode
+- **Apply in editing mode** *(opt-in)* — use the theme colors, font and layout in the editor too (source mode and live preview); code is left alone
+
 ### 🖥️ Smart UI
 - **Floating modal** — stays on screen while you read
 - **Draggable** on desktop — position it anywhere
@@ -63,10 +86,10 @@ Switch instantly between curated themes designed for different moods and lightin
 
 ### Via BRAT (Beta)
 1. Install the [BRAT plugin](https://github.com/TfTHacker/obsidian42-brat)
-2. Add beta plugin: `your-username/readease-obsidian`
+2. Add beta plugin: `LCPYM/readease-obsidian`
 
 ### Manual
-1. Download `main.js`, `manifest.json` from the [latest release](https://github.com/LCPYMreadease-obsidian/releases)
+1. Download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/LCPYM/readease-obsidian/releases)
 2. Copy to `.obsidian/plugins/readease/`
 3. Enable in Settings → Community Plugins
 
@@ -92,6 +115,12 @@ Access via **Settings → ReadEase**:
 
 ---
 
+## 🌐 Network use
+
+When you select a font **without †**, ReadEase downloads that font's Latin font files from [Bunny Fonts](https://fonts.bunny.net) (`fonts.bunny.net`) using Obsidian's request API, so the font displays on every device. Nothing is requested while you use system fonts only. These font downloads are the only network requests the plugin makes. ReadEase has no telemetry, no ads, no account or payment requirement, and does not read or send your notes. If you are offline or the download fails, the plugin falls back to fonts already installed on your device.
+
+---
+
 ## 💬 Feedback & Support
 
 Found a bug or have a feature request? Please open an [issue on GitHub](https://github.com/LCPYM/readease-obsidian/issues).
@@ -110,5 +139,5 @@ MIT License — free to use and modify.
 > Fonts marked with **†** are system or commercial fonts built into macOS, Windows, or iOS.
 > They display correctly only if already installed on your device.
 > If not installed, the plugin will automatically fall back to the nearest available alternative font.
-> Fonts **without** † are web fonts loaded automatically via [Bunny Fonts](https://fonts.bunny.net)
-> and are available on all devices with an internet connection.
+> Fonts **without** † are web fonts downloaded on demand from [Bunny Fonts](https://fonts.bunny.net)
+> when you select them, and are available on all devices with an internet connection.

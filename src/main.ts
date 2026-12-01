@@ -1,67 +1,38 @@
-import { App, Modal, Notice, Plugin, Setting } from 'obsidian';
-import { DEFAULT_SETTINGS, MyPluginSettings, SampleSettingTab, PRESET_THEMES, DeviceSettings, ThemeCustomization } from "./settings";
+import { App, Modal, Notice, Platform, Plugin, Setting } from 'obsidian';
+import { DEFAULT_SETTINGS, ReadEaseSettings, ReadEaseSettingTab, PRESET_THEMES, DeviceSettings, AutoThemeMode, RulerMode } from './settings';
+import { ThemeDef, parseThemeExport, resolveThemeKey, matchFolderRule } from './themes';
+import { FONT_OPTIONS } from './fonts';
+import { ensureWebFont, unloadWebFonts } from './webfonts';
+import { ReadingAids } from './aids';
+import { isNightTime } from './eyecare';
 
-export default class HelloWorldPlugin extends Plugin {
-  settings: MyPluginSettings;
+// CSS variables written to <body>; the rules that use them live in styles.css
+const STYLE_VARS = [
+  '--readease-bg', '--readease-text', '--readease-margin', '--readease-font',
+  '--readease-size', '--readease-weight', '--readease-line', '--readease-letter',
+  '--readease-align', '--readease-max-width', '--readease-paragraph', '--readease-link',
+];
+
+export default class ReadEasePlugin extends Plugin {
+  settings: ReadEaseSettings;
   private deviceId: string;
   settingsModal: ReadingSettingsModal | null = null;
- injectGoogleFonts() {
-  if (document.getElementById('reading-ease-google-fonts')) return;
-
-  const link = document.createElement('link');
-  link.id  = 'reading-ease-google-fonts';
-  link.rel = 'stylesheet';
-
-  // 只列出 Bunny Fonts 實際有提供的字體
-  // 分號必須編碼為 %3B
-  const weights = '300%3B400%3B500%3B600%3B700';
-
-  const families = [
-    // 現代無襯線（Google/Bunny Fonts 有提供）
-    `Nunito:wght@${weights}`,
-    `DM+Sans:ital,opsz,wght@0,9..40,${weights}`,
-    `Outfit:wght@${weights}`,
-    `Manrope:wght@${weights}`,
-    `Plus+Jakarta+Sans:wght@${weights}`,
-    `Karla:wght@${weights}`,
-    `Cabin:wght@400%3B500%3B600%3B700`,
-    `Inter:wght@${weights}`,
-    `Roboto:wght@${weights}`,
-    `Open+Sans:wght@${weights}`,
-    `Lato:wght@300%3B400%3B700`,
-    `Raleway:wght@${weights}`,
-    `Poppins:wght@300%3B400%3B500%3B600%3B700`,
-    `Work+Sans:wght@${weights}`,
-    // 襯線體
-    `Merriweather:wght@300%3B400%3B700`,
-    `Lora:wght@400%3B500%3B600%3B700`,
-    `Playfair+Display:wght@400%3B500%3B600%3B700`,
-    `Cormorant+Garamond:wght@300%3B400%3B500%3B600%3B700`,
-    `Spectral:wght@300%3B400%3B500%3B600%3B700`,
-    `Crimson+Text:wght@400%3B600%3B700`,
-    `EB+Garamond:wght@400%3B500%3B600%3B700`,
-    // 等寬
-    `Fira+Code:wght@300%3B400%3B500%3B600%3B700`,
-    `Inconsolata:wght@300%3B400%3B500%3B600%3B700`,
-    `IBM+Plex+Mono:wght@300%3B400%3B500%3B600%3B700`,
-    `Courier+Prime:wght@400%3B700`,
-    `JetBrains+Mono:wght@${weights}`,
-  ].map(f => `family=${f}`).join('&');
-
-  link.href = `https://fonts.bunny.net/css2?${families}&display=swap`;
-  document.head.appendChild(link);
-}
+  aids?: ReadingAids;
+  private lastAutoTarget: string | null = null;
+  /** Theme to return to after a note-specific theme; null when no note theme is active. */
+  private overrideBase: string | null = null;
+  private lastVertical = false;
 
   openSettingsModal() {
-  // 若已有實例且是開著的，只把焦點帶回來
-  if (this.settingsModal) {
-    this.settingsModal.onOpen();
-    return;
+    // 若已有實例且是開著的，只重新繪製內容
+    if (this.settingsModal) {
+      this.settingsModal.onOpen();
+      return;
+    }
+    // 否則建立新實例
+    this.settingsModal = new ReadingSettingsModal(this.app, this);
+    this.settingsModal.open();
   }
-  // 否則建立新實例
-  this.settingsModal = new ReadingSettingsModal(this.app, this);
-  this.settingsModal.open();
-}
 
   async onload() {
     await this.loadSettings();
@@ -72,41 +43,95 @@ export default class HelloWorldPlugin extends Plugin {
       this.detectAndApplySystemTheme();
     }
 
-    this.injectGoogleFonts();  // ← 新增，插件載入時即開始預載字體
-
-    this.addRibbonIcon('book-open', 'Reading Settings', () => {
-      this.openSettingsModal();  // ← 改這
+    this.addRibbonIcon('book-open', 'Reading settings', () => {
+      this.openSettingsModal();
     });
 
     this.addCommand({
       id: 'open-reading-settings',
       name: 'Open reading settings',
       callback: () => {
-        this.openSettingsModal();  // ← 改這
+        this.openSettingsModal();
       }
     });
 
+    this.addCommand({
+      id: 'use-theme-for-note',
+      name: 'Use current theme for this note',
+      callback: () => { void this.setNoteTheme(true); }
+    });
+    this.addCommand({
+      id: 'remove-theme-from-note',
+      name: 'Remove theme from this note',
+      callback: () => { void this.setNoteTheme(false); }
+    });
 
-    this.addSettingTab(new SampleSettingTab(this.app, this));
+    this.addSettingTab(new ReadEaseSettingTab(this.app, this));
+
+    this.aids = new ReadingAids(this);
+    this.aids.load();
     this.applyStyles();
+
+    // Auto theme: re-check when Obsidian's light/dark mode changes and once a minute
+    this.registerEvent(this.app.workspace.on('css-change', () => { this.checkAutoTheme(); }));
+    this.registerInterval(window.setInterval(() => { this.checkAutoTheme(); }, 60 * 1000));
+    this.app.workspace.onLayoutReady(() => { this.checkAutoTheme(); this.applyNoteTheme(); });
+
+    // Per-note themes
+    this.registerEvent(this.app.workspace.on('file-open', () => {
+      this.applyNoteTheme();
+      // Obsidian restores the old scroll position of a note a moment after opening it
+      if (this.settings.verticalWriting) window.setTimeout(() => { this.resetReadingScroll(); }, 150);
+    }));
+    this.registerEvent(this.app.workspace.on('active-leaf-change', () => { this.applyNoteTheme(); }));
+    this.registerEvent(this.app.metadataCache.on('changed', (file) => {
+      if (file === this.app.workspace.getActiveFile()) this.applyNoteTheme();
+    }));
+
+    // Vertical writing scrolls sideways, so map the mouse wheel onto it
+    this.registerDomEvent(document, 'wheel', (e) => {
+      if (!this.settings.verticalWriting || !(e.target instanceof Element)) return;
+      const scroller = e.target.closest<HTMLElement>('.markdown-reading-view .markdown-preview-view');
+      if (!scroller || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      scroller.scrollLeft -= e.deltaY;
+    }, { passive: false });
   }
 
   onunload() {
-    document.querySelectorAll('.reading-view-custom-styles').forEach(el => el.remove());
-    document.getElementById('reading-ease-google-fonts')?.remove();
+    this.settingsModal?.close();
+    this.aids?.unload();
+    unloadWebFonts();
+    document.body.removeClass('readease-active', 'readease-cjk-indent', 'readease-vertical', 'readease-edit');
+    const cleared: Record<string, string> = {};
+    STYLE_VARS.forEach(name => { cleared[name] = ''; });
+    document.body.setCssProps(cleared);
   }
 
   async loadSettings() {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    const data = (await this.loadData()) as Partial<ReadEaseSettings> | null;
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
+    // 不與 DEFAULT_SETTINGS 共用同一個物件
+    this.settings.deviceSettings = data?.deviceSettings ?? {};
+    this.settings.themeCustomizations = data?.themeCustomizations ?? {};
+    this.settings.customThemes = data?.customThemes ?? {};
+    this.settings.folderRules = data?.folderRules ?? [];
   }
 
   async saveSettings() {
-    this.saveDeviceSettings();
+    // While a note-specific theme is showing, keep the saved device settings on the real theme
+    if (this.overrideBase === null) this.saveDeviceSettings();
     await this.saveData(this.settings);
   }
 
   getDeviceId(): string {
-    const id = `device_${window.screen.width}x${window.screen.height}_${navigator.platform}`;
+    const os = Platform.isIosApp ? 'ios'
+      : Platform.isAndroidApp ? 'android'
+      : Platform.isMacOS ? 'mac'
+      : Platform.isWin ? 'win'
+      : Platform.isLinux ? 'linux'
+      : 'other';
+    const id = `device_${window.screen.width}x${window.screen.height}_${os}`;
     return id.replace(/[^a-zA-Z0-9_]/g, '_');
   }
 
@@ -150,12 +175,159 @@ export default class HelloWorldPlugin extends Plugin {
 
   detectAndApplySystemTheme() {
     const isDarkMode = document.body.classList.contains('theme-dark');
-    if (isDarkMode) this.switchTheme('night');
+    if (isDarkMode) void this.switchTheme('night');
   }
 
-  async switchTheme(themeKey: string) {
-    const theme = PRESET_THEMES[themeKey as keyof typeof PRESET_THEMES];
+  /** A leftover scroll offset from the other writing direction would push the text out of view. */
+  private resetReadingScroll() {
+    window.requestAnimationFrame(() => {
+      document.querySelectorAll<HTMLElement>('.markdown-reading-view .markdown-preview-view').forEach(el => {
+        el.scrollTop = 0;
+        el.scrollLeft = 0;
+      });
+    });
+  }
+
+  /** Preset themes plus the user's own. */
+  allThemes(): Record<string, ThemeDef> {
+    const out: Record<string, ThemeDef> = {};
+    Object.keys(PRESET_THEMES).forEach(k => { out[k] = PRESET_THEMES[k as keyof typeof PRESET_THEMES]; });
+    Object.keys(this.settings.customThemes).forEach(k => {
+      const t = this.settings.customThemes[k];
+      if (t) out[k] = t;
+    });
+    return out;
+  }
+
+  /** Save the current typography and layout, with the given colors, as a new theme. */
+  async createCustomTheme(name: string, bg: string, text: string, dark: boolean): Promise<boolean> {
+    const trimmed = name.trim().slice(0, 40);
+    if (!trimmed) {
+      new Notice('Enter a theme name');
+      return false;
+    }
+    const s = this.settings;
+    const id = `custom-${Date.now().toString(36)}`;
+    s.customThemes[id] = {
+      name: trimmed,
+      fontSize: s.fontSize,
+      lineHeight: s.lineHeight,
+      letterSpacing: s.letterSpacing,
+      darkMode: dark,
+      fontFamily: s.fontFamily,
+      fontWeight: s.fontWeight,
+      paragraphSpacing: s.paragraphSpacing,
+      textAlign: s.textAlign,
+      backgroundColor: bg,
+      textColor: text,
+      maxWidth: s.maxWidth,
+      pageMargin: s.pageMargin,
+    };
+    await this.switchTheme(id, true);
+    new Notice(`Saved theme ${trimmed}`);
+    return true;
+  }
+
+  async deleteCustomTheme(id: string) {
+    delete this.settings.customThemes[id];
+    delete this.settings.themeCustomizations[id];
+    if (this.settings.currentTheme === id) await this.switchTheme('original', true);
+    else await this.saveSettings();
+    this.applyNoteTheme();
+  }
+
+  /** All custom themes as shareable text, or '' when there are none. */
+  exportThemes(): string {
+    const themes = Object.keys(this.settings.customThemes).map(k => this.settings.customThemes[k]);
+    if (themes.length === 0) return '';
+    return JSON.stringify({ readease: 1, themes }, null, 2);
+  }
+
+  async importThemes(text: string): Promise<boolean> {
+    try {
+      const themes = parseThemeExport(text);
+      themes.forEach((t, i) => {
+        this.settings.customThemes[`custom-${Date.now().toString(36)}${i}`] = t;
+      });
+      await this.saveSettings();
+      new Notice(`Imported ${themes.length} theme${themes.length === 1 ? '' : 's'}`);
+      return true;
+    } catch (e) {
+      new Notice(e instanceof Error ? e.message : 'Import failed');
+      return false;
+    }
+  }
+
+  /** The theme the active note asks for (property first, then folder rule). */
+  private resolveNoteTheme(): string | null {
+    const file = this.app.workspace.getActiveFile();
+    if (!file || file.extension !== 'md') return null;
+    const themes = this.allThemes();
+    const prop: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter?.['readease-theme'];
+    if (typeof prop === 'string') {
+      const key = resolveThemeKey(prop, themes);
+      if (key) return key;
+    }
+    const byFolder = matchFolderRule(file.path, this.settings.folderRules);
+    return byFolder && themes[byFolder] ? byFolder : null;
+  }
+
+  /** Show the active note's theme, and go back to the usual one when it has none. */
+  applyNoteTheme() {
+    const target = this.settings.noteThemes ? this.resolveNoteTheme() : null;
+    if (target) {
+      if (target === this.settings.currentTheme) return;
+      if (this.overrideBase === null) this.overrideBase = this.settings.currentTheme;
+      void this.switchTheme(target, true, false);
+    } else if (this.overrideBase !== null) {
+      const base = this.overrideBase;
+      this.overrideBase = null;
+      if (base !== this.settings.currentTheme) void this.switchTheme(base, true, false);
+    }
+  }
+
+  async setNoteTheme(set: boolean) {
+    const file = this.app.workspace.getActiveFile();
+    if (!file || file.extension !== 'md') {
+      new Notice('Open a note first');
+      return;
+    }
+    const theme = this.allThemes()[this.settings.currentTheme];
+    await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+      if (set) fm['readease-theme'] = theme ? theme.name : this.settings.currentTheme;
+      else delete fm['readease-theme'];
+    });
+    new Notice(set ? 'Theme saved to this note' : 'Theme removed from this note');
+  }
+
+  /**
+   * Apply the theme chosen for the current moment (system mode or time of day).
+   * It only acts when that target changes, so a manual pick is kept until the next change.
+   */
+  checkAutoTheme(force = false) {
+    const s = this.settings;
+    if (s.autoTheme === 'off') {
+      this.lastAutoTarget = null;
+      return;
+    }
+    if (this.overrideBase !== null) return;
+    let dark: boolean;
+    if (s.autoTheme === 'system') {
+      dark = document.body.classList.contains('theme-dark');
+    } else {
+      const now = new Date();
+      dark = isNightTime(now.getHours() * 60 + now.getMinutes(), s.nightStart, s.nightEnd);
+    }
+    const target = dark ? s.autoDarkTheme : s.autoLightTheme;
+    if (!force && target === this.lastAutoTarget) return;
+    this.lastAutoTarget = target;
+    if (target !== s.currentTheme) void this.switchTheme(target, true);
+  }
+
+  async switchTheme(themeKey: string, silent = false, persist = true) {
+    const theme = this.allThemes()[themeKey];
     if (!theme) return;
+    if (persist) this.overrideBase = null;
 
     this.settings.currentTheme = themeKey;
     const customization = this.settings.themeCustomizations[themeKey];
@@ -178,17 +350,21 @@ export default class HelloWorldPlugin extends Plugin {
       this.settings.fontWeight       = theme.fontWeight;
       this.settings.paragraphSpacing = theme.paragraphSpacing;
       this.settings.textAlign        = theme.textAlign;
-      this.settings.maxWidth         = 700;
-      this.settings.pageMargin       = 40;
+      this.settings.maxWidth         = theme.maxWidth ?? 700;
+      this.settings.pageMargin       = theme.pageMargin ?? 40;
     }
 
     this.settings.backgroundColor = theme.backgroundColor;
     this.settings.textColor       = theme.textColor;
     this.settings.darkMode        = theme.darkMode;
 
-    await this.saveSettings();
+    if (persist) await this.saveSettings();
     this.applyStyles();
-    new Notice(`Switched to ${theme.name}`);
+    if (silent) {
+      this.settingsModal?.onOpen();
+    } else {
+      new Notice(`Switched to ${theme.name}`);
+    }
   }
 
   saveThemeCustomization() {
@@ -213,60 +389,37 @@ export default class HelloWorldPlugin extends Plugin {
     new Notice('Reset to theme defaults');
   }
 
+  /** 把目前設定寫成 CSS 變數；實際樣式規則全部在 styles.css */
   applyStyles() {
-    document.querySelectorAll('.reading-view-custom-styles').forEach(el => el.remove());
-    const style = document.createElement('style');
-    style.classList.add('reading-view-custom-styles');
+    const s = this.settings;
+    document.body.addClass('readease-active');
+    document.body.toggleClass('readease-cjk-indent', s.cjkIndent);
+    document.body.toggleClass('readease-vertical', s.verticalWriting);
+    document.body.toggleClass('readease-edit', s.applyInEditor);
+    if (s.verticalWriting !== this.lastVertical) {
+      this.lastVertical = s.verticalWriting;
+      this.resetReadingScroll();
+    }
+    document.body.setCssProps({
+      '--readease-bg':        s.backgroundColor,
+      '--readease-text':      s.textColor,
+      '--readease-margin':    `${s.pageMargin}px`,
+      '--readease-font':      s.fontFamily,
+      '--readease-size':      `${s.fontSize}px`,
+      '--readease-weight':    String(s.fontWeight),
+      '--readease-line':      String(s.lineHeight),
+      '--readease-letter':    `${s.letterSpacing}px`,
+      '--readease-align':     s.textAlign,
+      '--readease-max-width': s.maxWidth > 0 ? `${s.maxWidth}px` : 'none',
+      '--readease-paragraph': `${s.paragraphSpacing}em`,
+      '--readease-link':      s.darkMode ? '#58a6ff' : '#0969da',
+    });
 
-    const bgColor       = this.settings.backgroundColor;
-    const textColor     = this.settings.textColor;
-    const maxWidthStyle = this.settings.maxWidth > 0
-      ? `max-width: ${this.settings.maxWidth}px; margin-left: auto; margin-right: auto;`
-      : '';
+    // 網上字體只在被選用時才下載
+    const web = FONT_OPTIONS.find(o => o.value === s.fontFamily)?.web;
+    if (web) void ensureWebFont(web);
 
-    style.textContent = `
-      .markdown-reading-view {
-        background-color: ${bgColor} !important;
-        color: ${textColor} !important;
-        padding-left: ${this.settings.pageMargin}px !important;
-        padding-right: ${this.settings.pageMargin}px !important;
-      }
-      .markdown-reading-view .markdown-preview-view,
-      .markdown-reading-view .markdown-preview-section {
-        font-family: ${this.settings.fontFamily} !important;
-        font-size: ${this.settings.fontSize}px !important;
-        font-weight: ${this.settings.fontWeight} !important;
-        line-height: ${this.settings.lineHeight} !important;
-        letter-spacing: ${this.settings.letterSpacing}px !important;
-        text-align: ${this.settings.textAlign} !important;
-        color: ${textColor} !important;
-        ${maxWidthStyle}
-      }
-      .markdown-reading-view p,
-      .markdown-reading-view li,
-      .markdown-reading-view div,
-      .markdown-reading-view span {
-        font-family: ${this.settings.fontFamily} !important;
-        font-size: ${this.settings.fontSize}px !important;
-        font-weight: ${this.settings.fontWeight} !important;
-        line-height: ${this.settings.lineHeight} !important;
-        letter-spacing: ${this.settings.letterSpacing}px !important;
-        color: ${textColor} !important;
-      }
-      .markdown-reading-view p {
-        margin-bottom: ${this.settings.paragraphSpacing}em !important;
-      }
-      .markdown-reading-view h1, .markdown-reading-view h2,
-      .markdown-reading-view h3, .markdown-reading-view h4,
-      .markdown-reading-view h5, .markdown-reading-view h6 {
-        font-family: ${this.settings.fontFamily} !important;
-        color: ${textColor} !important;
-      }
-      .markdown-reading-view a {
-        color: ${this.settings.darkMode ? '#58a6ff' : '#0969da'} !important;
-      }
-    `;
-    document.head.appendChild(style);
+    this.aids?.update();
   }
 }
 
@@ -274,227 +427,23 @@ export default class HelloWorldPlugin extends Plugin {
 // ReadingSettingsModal
 // ============================================================
 class ReadingSettingsModal extends Modal {
-  plugin: HelloWorldPlugin;
-  private lastClickTime: { [key: string]: number } = {};
-  private dragging  = false;
-  private offsetX   = 0;
-  private offsetY   = 0;
-  private savedLeft: string | null = null;
-  private savedTop:  string | null = null;
-  private hasMoved  = false;
-  private themeObserver: MutationObserver | null = null;
+  plugin: ReadEasePlugin;
+  private lastClickTime: Record<string, number> = {};
+  private dragging = false;
+  private offsetX  = 0;
+  private offsetY  = 0;
+  private tab: 'look' | 'reading' = 'look';
 
-  constructor(app: App, plugin: HelloWorldPlugin) {
+  constructor(app: App, plugin: ReadEasePlugin) {
     super(app);
     this.plugin = plugin;
   }
 
-  injectGlassStyles() {
-    document.querySelectorAll('.rm-glass-modal ').forEach(el => el.remove());
-    const style = document.createElement('style');
-    style.classList.add('rm-glass-modal');
-
-    style.textContent = `
-      /* ===== 下拉選單 ===== */
-      .reading-settings-modal select {
-        background: var(--background-modifier-form-field) !important;
-        border: 1px solid var(--background-modifier-border) !important;
-        border-radius: 6px;
-        padding: 6px 10px;
-        font-size: 13px;
-        color: var(--text-normal);
-        font-weight: 400;
-        outline: none;
-        cursor: pointer;
-        -webkit-appearance: none;
-        -moz-appearance: none;
-        appearance: none;
-        transition: all 0.15s cubic-bezier(0.4,0.0,0.2,1);
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-        letter-spacing: -0.08px;
-        text-align: center;
-        text-align-last: center;
-        width: 100%;
-      }
-      .reading-settings-modal select:hover {
-        background: var(--background-modifier-hover) !important;
-        border-color: var(--background-modifier-border-hover) !important;
-      }
-      .reading-settings-modal select:focus {
-        border-color: var(--interactive-accent) !important;
-        outline: none !important;
-      }
-      @media (max-width: 767px) {
-        .reading-settings-modal select {
-          padding-left: 0;
-          padding-right: 0;
-        }
-        .reading-settings-modal select option {
-          text-align: center;
-        }
-      }
-
-      /* ===== 區塊標題 ===== */
-      .reading-settings-modal .section-title {
-        font-weight: 600;
-        font-size: 13px;
-        padding-bottom: 8px;
-        margin-bottom: 8px;
-        border-bottom: 1px solid var(--background-modifier-border);
-        color: var(--text-normal);
-        letter-spacing: -0.08px;
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-      }
-
-      /* ===== 滑桿軌道 ===== */
-      .reading-settings-modal input[type="range"] {
-        -webkit-appearance: none;
-        appearance: none;
-        width: 100%;
-        height: 4px;
-        border-radius: 2px;
-        outline: none;
-        background: linear-gradient(
-          to right,
-          var(--interactive-accent) 0%,
-          var(--interactive-accent) var(--slider-progress, 50%),
-          var(--background-modifier-border) var(--slider-progress, 50%),
-          var(--background-modifier-border) 100%
-        );
-      }
-      .reading-settings-modal input[type="range"]::-webkit-slider-runnable-track {
-        height: 4px;
-        border-radius: 2px;
-        background: transparent;
-      }
-      .reading-settings-modal input[type="range"]::-moz-range-track {
-        height: 4px;
-        border-radius: 2px;
-        background: transparent;
-      }
-
-      /* ===== 滑桿拇指 - 橫向圓角矩形 ===== */
-      .reading-settings-modal input[type="range"]::-webkit-slider-thumb {
-        -webkit-appearance: none;
-        appearance: none;
-        width: 24px;
-        height: 15px;
-        border-radius: 11px;
-        background: var(--text-on-accent);
-        border: 1.5px solid var(--interactive-accent);
-        cursor: grab;
-        box-shadow: 0 2px 6px rgba(0,0,0,0.15);
-        z-index: 2;
-        transition: all 0.12s cubic-bezier(0.4,0.0,0.2,1);
-        margin-top: 0px;
-      }
-      @media (max-width: 767px) {
-        .reading-settings-modal input[type="range"]::-webkit-slider-thumb {
-          margin-top: 2px;
-        }
-      }
-      .reading-settings-modal input[type="range"]::-moz-range-thumb {
-        width: 24px;
-        height: 15px;
-        border-radius: 11px;
-        background: var(--text-on-accent);
-        border: 1.5px solid var(--interactive-accent);
-        cursor: grab;
-        box-shadow: 0 2px 6px rgba(0,0,0,0.15);
-        transition: all 0.12s cubic-bezier(0.4,0.0,0.2,1);
-      }
-      .reading-settings-modal input[type="range"]::-webkit-slider-thumb:hover {
-        box-shadow: 0 3px 8px rgba(0,0,0,0.2);
-        transform: scale(1.05);
-      }
-      .reading-settings-modal input[type="range"]:active::-webkit-slider-thumb {
-        cursor: grabbing;
-        transform: scale(1.08);
-      }
-
-      /* ===== 修正 Obsidian 設定項樣式 ===== */
-      .reading-settings-modal .setting-item {
-        padding: 0 !important; margin: 0 !important;
-        border: none !important; display: contents !important;
-      }
-      .reading-settings-modal .setting-item-name { display: none !important; }
-
-      /* ===== Header 區域 ===== */
-      .rm-sticky-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 16px 16px 12px 16px;
-        flex-shrink: 0;
-        border-bottom: 1px solid var(--background-modifier-border);
-        cursor: move;
-        user-select: none;
-      }
-      .rm-sticky-header * {
-        cursor: move !important;
-      }
-      .rm-sticky-header .rm-close-btn,
-      .rm-sticky-header .rm-close-btn * {
-        cursor: pointer !important;
-      }
-
-      /* ===== 關閉按鈕 ===== */
-      .rm-close-btn {
-        background: var(--background-modifier-hover);
-        border: 1px solid var(--background-modifier-border);
-        border-radius: 50%;
-        width: 26px;
-        height: 26px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 12px;
-        color: var(--text-muted);
-        transition: all 0.15s ease;
-        flex-shrink: 0;
-        line-height: 1;
-      }
-      .rm-close-btn:hover {
-        background: var(--background-modifier-border);
-        color: var(--text-normal);
-      }
-
-      /* ===== 數值標籤 ===== */
-      .slider-value-label {
-        font-size: 11px;
-        font-weight: 500;
-        color: var(--text-muted);
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-        letter-spacing: -0.08px;
-        min-width: 36px;
-        text-align: right;
-        flex-shrink: 0;
-      }
-
-      /* ===== Reset 按鈕 ===== */
-      .reading-settings-modal .mod-warning {
-        background: rgba(255,69,58,0.1);
-        color: #FF453A;
-        border: 1px solid rgba(255,69,58,0.2);
-      }
-      .reading-settings-modal .mod-warning:hover {
-        background: rgba(255,69,58,0.15);
-        border-color: rgba(255,69,58,0.3);
-      }
-
-      /* ===== 電腦版：無遮罩 ===== */
-      @media (min-width: 768px) {
-        .modal-container:has(.reading-settings-modal) { pointer-events: none; }
-        .modal-container:has(.reading-settings-modal) .modal-bg { display: none !important; }
-      }
-      /* ===== 手機版：半透明遮罩 ===== */
-      @media (max-width: 767px) {
-        .modal-container:has(.reading-settings-modal) .modal-bg {
-          background: rgba(0,0,0,0.3) !important;
-        }
-      }
-    `;
-    document.head.appendChild(style);
+  /** 儲存自訂值、寫入設定並重新套用樣式 */
+  private async commit() {
+    this.plugin.saveThemeCustomization();
+    await this.plugin.saveSettings();
+    this.plugin.applyStyles();
   }
 
   // ----------------------------------------------------------
@@ -508,39 +457,26 @@ class ReadingSettingsModal extends Modal {
     unit: string,
     onChange: (value: number) => Promise<void>
   ) {
-    const wrap = container.createDiv();
-    wrap.style.cssText = `
-      display: flex; flex-direction: column;
-      gap: 4px; width: 100%; margin-bottom: 10px;
-    `;
+    const wrap = container.createDiv({ cls: 'readease-row' });
 
-    const topRow = wrap.createDiv();
-    topRow.style.cssText = `display: flex; justify-content: space-between; align-items: center;`;
-
-    const nameEl = topRow.createDiv();
-    nameEl.style.cssText = `
-      font-size: 13px; font-weight: 500; color: var(--text-normal);
-      letter-spacing: -0.08px;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-    `;
-    nameEl.textContent = name;
-
-    const valueEl = topRow.createDiv();
-    valueEl.className = 'slider-value-label';
-    valueEl.textContent = `${currentValue}${unit}`;
+    const topRow = wrap.createDiv({ cls: 'readease-row-top' });
+    topRow.createDiv({ cls: 'readease-row-label', text: name });
+    const valueEl = topRow.createDiv({
+      cls: 'slider-value-label',
+      text: `${currentValue}${unit}`
+    });
 
     const sliderWrap = wrap.createDiv();
     new Setting(sliderWrap).addSlider(slider => {
       const sliderEl = slider.sliderEl;
       const updateProgress = (val: number) => {
         const pct = ((val - min) / (max - min)) * 100;
-        sliderEl.style.setProperty('--slider-progress', `${pct}%`);
+        sliderEl.setCssProps({ '--slider-progress': `${pct}%` });
         valueEl.textContent = `${Math.round(val * 100) / 100}${unit}`;
       };
       slider
         .setLimits(min, max, step)
         .setValue(currentValue)
-        .setDynamicTooltip()
         .onChange(async (val) => { updateProgress(val); await onChange(val); });
       updateProgress(currentValue);
     });
@@ -554,325 +490,186 @@ class ReadingSettingsModal extends Modal {
     currentValue: string,
     onChange: (value: string) => Promise<void>
   ) {
-    const wrap = container.createDiv();
-    wrap.style.cssText = `
-      display: flex; flex-direction: column;
-      gap: 4px; width: 100%; margin-bottom: 10px;
-    `;
-    const nameEl = wrap.createDiv();
-    nameEl.style.cssText = `
-      font-size: 13px; font-weight: 500; color: var(--text-normal);
-      letter-spacing: -0.08px;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-    `;
-    nameEl.textContent = label;
+    const wrap = container.createDiv({ cls: 'readease-row' });
+    wrap.createDiv({ cls: 'readease-row-label', text: label });
 
     const dropWrap = wrap.createDiv();
     new Setting(dropWrap).addDropdown(dropdown => {
-      options.forEach(opt => dropdown.addOption(opt.value, opt.display));
+      options.forEach(opt => { dropdown.addOption(opt.value, opt.display); });
+      if (!options.some(opt => opt.value === currentValue)) dropdown.addOption(currentValue, 'Custom');
       dropdown.setValue(currentValue);
       dropdown.onChange(async (val) => { await onChange(val); });
     });
   }
 
   // ----------------------------------------------------------
+  createToggleRow(
+    container: HTMLElement,
+    label: string,
+    currentValue: boolean,
+    onChange: (value: boolean) => Promise<void>
+  ) {
+    const wrap = container.createDiv({ cls: 'readease-row readease-row-inline' });
+    wrap.createDiv({ cls: 'readease-row-label', text: label });
+    new Setting(wrap.createDiv()).addToggle(toggle => {
+      toggle.setValue(currentValue).onChange(async (val) => { await onChange(val); });
+    });
+  }
+
+  // ----------------------------------------------------------
+  private async handleThemeClick(key: string) {
+    const now  = Date.now();
+    const last = this.lastClickTime[key] ?? 0;
+    const dbl  = (now - last) < 400;
+    this.lastClickTime[key] = now;
+    if (key === this.plugin.settings.currentTheme && dbl) {
+      await this.plugin.resetCurrentTheme();
+    } else {
+      await this.plugin.switchTheme(key);
+    }
+    this.onOpen();
+  }
+
+  private async handleResetClick() {
+    await this.plugin.resetCurrentTheme();
+    this.onOpen();
+  }
+
+  // ----------------------------------------------------------
   onOpen() {
     const { contentEl, modalEl } = this;
 
-    if (this.hasMoved) {
-      this.savedLeft = modalEl.style.left;
-      this.savedTop  = modalEl.style.top;
-    }
-
     contentEl.empty();
     contentEl.addClass('reading-settings-modal');
-    this.injectGlassStyles();
 
     const isMobile = window.innerWidth < 768;
-    const opacity  = this.plugin.settings.modalOpacity ?? 1;
-
-    // 偵測 Obsidian 明暗模式
-   const isDark = document.body.classList.contains('theme-dark');
-    const getBg = () => {
-      const dark = document.body.classList.contains('theme-dark');
-      return dark
-        ? `rgba(30, 30, 30, ${opacity})`
-        : `rgba(255, 255, 255, ${opacity})`;
-    };
-    const bgWithOpacity = getBg();
-
-    if (isMobile) {
-      modalEl.style.cssText = `
-        position: fixed;
-        bottom: 0; left: 0; right: 0; top: auto;
-        width: 100%; max-width: 100%;
-        max-height: 40vh;
-        background-color: ${bgWithOpacity} !important;
-        backdrop-filter: blur(40px) saturate(180%);
-        -webkit-backdrop-filter: blur(40px) saturate(180%);
-        border-radius: 16px 16px 0 0;
-        overflow: hidden;
-        padding: 0;
-        box-shadow: 0 -4px 24px rgba(0,0,0,0.25);
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-        z-index: 1000; pointer-events: all;
-      `;
-    } else {
-      modalEl.style.cssText = `
-        position: fixed;
-        top: 50%; left: 16px; right: auto; bottom: auto;
-        transform: translateY(-50%);
-        width: 260px; max-width: 260px;
-        max-height: 85vh;
-        background-color: ${bgWithOpacity} !important;
-        backdrop-filter: blur(40px) saturate(180%);
-        -webkit-backdrop-filter: blur(40px) saturate(180%);
-        border-radius: 16px;
-        overflow: hidden;
-        padding: 0;
-        box-shadow: 0 8px 32px rgba(0,0,0,0.3);
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-        z-index: 1000; pointer-events: all;
-      `;
-    }
-
-    // ← 新增：監聽 Obsidian 主題切換
-    if (this.themeObserver) this.themeObserver.disconnect();
-    this.themeObserver = new MutationObserver(() => {
-      modalEl.style.backgroundColor = getBg();
+    modalEl.addClass('readease-modal');
+    modalEl.toggleClass('readease-modal-mobile', isMobile);
+    modalEl.toggleClass('readease-modal-desktop', !isMobile);
+    modalEl.setCssProps({
+      '--readease-modal-opacity': String(this.plugin.settings.modalOpacity ?? 1)
     });
-    this.themeObserver.observe(document.body, {
-      attributes: true,
-      attributeFilter: ['class']
-    });
-
-    if (this.hasMoved && this.savedLeft && this.savedTop) {
-      modalEl.style.left      = this.savedLeft;
-      modalEl.style.top       = this.savedTop;
-      modalEl.style.transform = 'none';
-      modalEl.style.bottom    = 'auto';
-      modalEl.style.right     = 'auto';
-    }
-
-    const defaultClose = modalEl.querySelector('.modal-close-button');
-    if (defaultClose) (defaultClose as HTMLElement).style.display = 'none';
-
-    contentEl.style.cssText = `
-      display: flex;
-      flex-direction: column;
-      height: 100%;
-      overflow: hidden;
-    `;
 
     // ===== Header =====
     const stickyHeader = contentEl.createDiv({ cls: 'rm-sticky-header' });
 
     if (!isMobile) {
-      stickyHeader.addEventListener('mousedown', (e) => {
-        if ((e.target as HTMLElement).closest('.rm-close-btn')) return;
-        this.onMouseDown(e);
-      });
+      stickyHeader.addEventListener('mousedown', (e) => { this.onMouseDown(e); });
     }
 
-    const titleDiv = stickyHeader.createDiv();
-    titleDiv.style.cssText = `
-      display: flex; align-items: center; gap: 8px;
-      user-select: none; flex: 1;
-      pointer-events: none;
-    `;
-    titleDiv.createEl('span', { text: '☰' }).style.cssText =
-      'font-size: 14px; color: var(--text-muted); opacity: 0.6;';
-    titleDiv.createEl('h2', { text: 'ReadEase by LCPYM' }).style.cssText = `
-      margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.41px;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
-      color: var(--text-normal);
-    `;
-
-    const closeBtn = stickyHeader.createDiv({ cls: 'rm-close-btn' });
-    closeBtn.textContent = '✕';
-    closeBtn.style.pointerEvents = 'all';
-    closeBtn.addEventListener('click', () => this.close());
+    const titleDiv = stickyHeader.createDiv({ cls: 'readease-title' });
+    titleDiv.createEl('span', { text: '☰', cls: 'readease-title-icon' });
+    titleDiv.createEl('h2', { text: this.plugin.manifest.name, cls: 'readease-title-text' });
 
     // ===== 滾動區 =====
-    const scrollArea = contentEl.createDiv();
-    scrollArea.style.cssText = `
-      flex: 1;
-      overflow-y: auto;
-      overflow-x: hidden;
-      padding: 16px 16px 24px 16px;
-    `;
+    const scrollArea = contentEl.createDiv({ cls: 'readease-scroll-area' });
+    const scroll = scrollArea.createDiv({ cls: 'readease-scroll' });
 
-    const scroll = scrollArea.createDiv();
-    scroll.style.cssText = `display: flex; flex-direction: column; gap: 24px;`;
+    const s = this.plugin.settings;
+    const paneLook = scroll.createDiv({ cls: 'readease-pane' });
+    const paneReading = scroll.createDiv({ cls: 'readease-pane' });
 
     // ==========================================
-    // 1. THEMES
+    // PINNED: editing-mode switch + tabs (outside the scroll area)
     // ==========================================
-    const themeBlock = scroll.createDiv();
-    themeBlock.createDiv({ cls: 'section-title' }).textContent = 'Themes';
-
-    const currentTheme = this.plugin.settings.currentTheme;
-    if (this.plugin.settings.themeCustomizations[currentTheme]) {
-      themeBlock.createEl('div', { text: 'Double-click to reset theme' }).style.cssText =
-        'font-size: 10px; color: var(--text-muted); margin-bottom: 8px; font-style: italic;';
-    }
-
-    const themeGrid = themeBlock.createDiv();
-    themeGrid.style.cssText = `display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;`;
-
-    Object.entries(PRESET_THEMES).forEach(([key, theme]) => {
-      const hasCustom = !!this.plugin.settings.themeCustomizations[key];
-      const isActive  = this.plugin.settings.currentTheme === key;
-      const btn = themeGrid.createEl('button', {
-        text: theme.name + (hasCustom ? ' ✦' : ''),
-        cls: isActive ? 'mod-cta' : ''
+    const pin = contentEl.createDiv({ cls: 'readease-pin' });
+    scrollArea.before(pin);
+    this.createToggleRow(
+      pin, 'Apply in editing mode', s.applyInEditor,
+      async (v) => {
+        s.applyInEditor = v;
+        await this.plugin.saveSettings();
+        this.plugin.applyStyles();
+        lookHint.setText(v ? 'Applies in reading view and editing mode' : 'Applies in reading view. Turn on editing mode above to use it in the editor too.');
+      }
+    );
+    const tabBar = pin.createDiv({ cls: 'readease-tabs' });
+    const panes: { id: 'look' | 'reading'; label: string; el: HTMLElement }[] = [
+      { id: 'look',    label: 'Appearance',   el: paneLook    },
+      { id: 'reading', label: 'Reading only', el: paneReading },
+    ];
+    const tabButtons: HTMLElement[] = [];
+    const showTab = (id: 'look' | 'reading') => {
+      this.tab = id;
+      panes.forEach((pane, i) => {
+        pane.el.toggleClass('is-active', pane.id === id);
+        tabButtons[i]?.toggleClass('is-active', pane.id === id);
       });
-      btn.style.cssText = `
-        padding: 0; height: 44px; font-size: 11px; border-radius: 8px;
-        background-color: ${theme.backgroundColor}; color: ${theme.textColor};
-        border: 1.5px solid ${isActive ? 'var(--interactive-accent)' : 'rgba(128,128,128,0.2)'};
-        font-weight: ${isActive ? '600' : '500'};
-        transition: all 0.15s cubic-bezier(0.4,0.0,0.2,1); cursor: pointer;
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-        letter-spacing: -0.08px;
-        display: flex; align-items: center; justify-content: center;
-        text-align: center; width: 100%;
-      `;
-      btn.onmouseenter = () => { if (!isActive) btn.style.opacity = '0.7'; };
-      btn.onmouseleave = () => { btn.style.opacity = '1'; };
-      btn.onclick = async () => {
-        const now  = Date.now();
-        const last = this.lastClickTime[key] || 0;
-        const dbl  = (now - last) < 400;
-        this.lastClickTime[key] = now;
-        if (key === this.plugin.settings.currentTheme && dbl) {
-          await this.plugin.resetCurrentTheme();
-        } else {
-          await this.plugin.switchTheme(key);
-        }
-        this.onOpen();
-      };
+      scrollArea.scrollTop = 0;
+    };
+    panes.forEach(pane => {
+      const btn = tabBar.createEl('button', { text: pane.label, cls: 'readease-tab' });
+      btn.addEventListener('click', () => { showTab(pane.id); });
+      tabButtons.push(btn);
     });
 
     // ==========================================
-    // 2. TYPOGRAPHY
+    // TAB 1: APPEARANCE (reading view, plus editing mode when enabled)
     // ==========================================
-    const fontBlock = scroll.createDiv();
-    fontBlock.createDiv({ cls: 'section-title' }).textContent = 'Typography';
+    const lookHint = paneLook.createDiv({ cls: 'readease-theme-hint' });
 
-    this.createSliderWithProgress(
-      fontBlock, 'Size', 12, 32, 1, this.plugin.settings.fontSize, 'px',
-      async (v) => { this.plugin.settings.fontSize = v; this.plugin.saveThemeCustomization(); await this.plugin.saveSettings(); this.plugin.applyStyles(); }
-    );
-    this.createSliderWithProgress(
-      fontBlock, 'Weight', 300, 700, 100, this.plugin.settings.fontWeight, '',
-      async (v) => { this.plugin.settings.fontWeight = v; this.plugin.saveThemeCustomization(); await this.plugin.saveSettings(); this.plugin.applyStyles(); }
-    );
- this.createDropdownRow(
-  fontBlock, 'Font',
-  [
-    // ── 設計感 Sans（† = 系統字體，需已安裝）──
-    { value: 'system-ui', display: 'System UI †' },
-    { value: '"Futura", "Futura PT", "Century Gothic", sans-serif', display: 'Futura †' },
-    { value: '"Avenir Next", Avenir, sans-serif', display: 'Avenir †' },
-    { value: '"Helvetica Neue", Helvetica, Arial, sans-serif', display: 'Helvetica Neue †' },
-    { value: '"Gill Sans", "Gill Sans MT", Calibri, sans-serif', display: 'Gill Sans †' },
-    { value: '"Optima", "Segoe UI", sans-serif', display: 'Optima †' },
-    { value: '"Proxima Nova", "Montserrat", sans-serif', display: 'Proxima Nova †' },
-    { value: '"DIN Next", "DIN", "Arial Narrow", sans-serif', display: 'DIN †' },
-    { value: '"Myriad Pro", "Trebuchet MS", sans-serif', display: 'Myriad Pro †' },
-    { value: '"Brandon Grotesque", "Nunito", sans-serif', display: 'Brandon Grotesque †' },
-    { value: '"Trade Gothic", "Franklin Gothic Medium", sans-serif', display: 'Trade Gothic †' },
-    { value: '"Univers", Arial, sans-serif', display: 'Univers †' },
-    // ── 現代無襯線（Web Fonts，自動載入）──
-    { value: '"Inter", -apple-system, sans-serif', display: 'Inter' },
-    { value: '"Roboto", "Noto Sans", sans-serif', display: 'Roboto' },
-    { value: '"Open Sans", "Source Sans Pro", sans-serif', display: 'Open Sans' },
-    { value: '"Lato", sans-serif', display: 'Lato' },
-    { value: '"Raleway", sans-serif', display: 'Raleway' },
-    { value: '"Poppins", sans-serif', display: 'Poppins' },
-    { value: '"Work Sans", sans-serif', display: 'Work Sans' },
-    { value: '"Nunito", sans-serif', display: 'Nunito' },
-    { value: '"DM Sans", sans-serif', display: 'DM Sans' },
-    { value: '"Outfit", sans-serif', display: 'Outfit' },
-    { value: '"Manrope", sans-serif', display: 'Manrope' },
-    { value: '"Plus Jakarta Sans", sans-serif', display: 'Plus Jakarta Sans' },
-    { value: '"Karla", sans-serif', display: 'Karla' },
-    { value: '"Cabin", sans-serif', display: 'Cabin' },
-    // ── 襯線體（† = 系統字體）──
-    { value: 'Georgia, serif', display: 'Georgia †' },
-    { value: 'Garamond, "EB Garamond", serif', display: 'Garamond †' },
-    { value: '"Baskerville", "Libre Baskerville", serif', display: 'Baskerville †' },
-    { value: '"Palatino Linotype", "Book Antiqua", Palatino, serif', display: 'Palatino †' },
-    { value: '"Times New Roman", Times, serif', display: 'Times New Roman †' },
-    { value: '"Didot", "Bodoni MT", serif', display: 'Didot / Bodoni †' },
-    { value: '"Hoefler Text", "Baskerville Old Face", serif', display: 'Hoefler Text †' },
-    { value: '"Caslon", "Big Caslon", "Libre Caslon Text", serif', display: 'Caslon †' },
-    { value: '"Merriweather", Georgia, serif', display: 'Merriweather' },
-    { value: '"Lora", serif', display: 'Lora' },
-    { value: '"Playfair Display", "Didot", serif', display: 'Playfair Display' },
-    { value: '"Cormorant Garamond", Garamond, serif', display: 'Cormorant Garamond' },
-    { value: '"Spectral", Georgia, serif', display: 'Spectral' },
-    { value: '"Crimson Text", Georgia, serif', display: 'Crimson Text' },
-    // ── 中文字體（全部為系統字體 †）──
-    { value: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif', display: 'PingFang SC / 微軟雅黑 †' },
-    { value: '"PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif', display: 'PingFang TC / 微軟正黑體 †' },
-    { value: '"Noto Sans TC", "Noto Sans SC", sans-serif', display: 'Noto Sans TC / SC †' },
-    { value: '"Source Han Sans", "Noto Sans CJK", "思源黑體", sans-serif', display: 'Source Han Sans / 思源黑體 †' },
-    { value: '"Source Han Serif", "Noto Serif CJK", "思源宋體", serif', display: 'Source Han Serif / 思源宋體 †' },
-    { value: '"Hiragino Sans GB", "Heiti SC", "STHeiti", sans-serif', display: 'Hiragino / 黑體 †' },
-    { value: '"STSong", "Songti SC", SimSun, serif', display: 'Songti / 宋體 †' },
-    { value: '"STKaiti", "Kaiti SC", KaiTi, serif', display: 'Kaiti / 楷體 †' },
-    { value: '"STFangsong", FangSong, serif', display: 'Fangsong / 仿宋 †' },
-    { value: '"LiSu", "STLiSu", serif', display: 'LiSu / 隸書 †' },
-    { value: '"STXingkai", "Xingkai SC", serif', display: 'Xingkai / 行楷 †' },
-    { value: '"STZhongsong", "Zhongsong", serif', display: 'Zhongsong / 中宋 †' },
-    // ── 等寬字體 ──
-    { value: 'Consolas, "Monaco", "Courier New", monospace', display: 'Consolas / Monaco †' },
-    { value: '"Cascadia Code", "Cascadia Mono", monospace', display: 'Cascadia Code †' },
-    { value: '"SF Mono", Menlo, monospace', display: 'SF Mono / Menlo †' },
-    { value: '"Fira Code", "Source Code Pro", monospace', display: 'Fira Code' },
-    { value: '"JetBrains Mono", monospace', display: 'JetBrains Mono' },
-    { value: '"Inconsolata", monospace', display: 'Inconsolata' },
-    { value: '"IBM Plex Mono", monospace', display: 'IBM Plex Mono' },
-    { value: '"Courier Prime", "Courier New", monospace', display: 'Courier Prime' },
-  ],
-  this.plugin.settings.fontFamily,
-  async (v) => { this.plugin.settings.fontFamily = v; this.plugin.saveThemeCustomization(); await this.plugin.saveSettings(); this.plugin.applyStyles(); }
-);
+    // Themes
+    const themeBlock = paneLook.createDiv();
+    themeBlock.createDiv({ cls: 'section-title', text: 'Themes' });
 
-    // ==========================================
-    // 3. SPACING
-    // ==========================================
-    const spacingBlock = scroll.createDiv();
-    spacingBlock.createDiv({ cls: 'section-title' }).textContent = 'Spacing';
+    const currentTheme = s.currentTheme;
+    if (s.themeCustomizations[currentTheme]) {
+      themeBlock.createDiv({ cls: 'readease-theme-hint', text: 'Double-click to reset theme' });
+    }
 
+    const themeGrid = themeBlock.createDiv({ cls: 'readease-theme-grid' });
+    Object.entries(this.plugin.allThemes()).forEach(([key, theme]) => {
+      const hasCustom = !!s.themeCustomizations[key];
+      const isActive  = s.currentTheme === key;
+      const btn = themeGrid.createEl('button', {
+        text: theme.name + (hasCustom ? ' ✦' : ''),
+        cls: isActive ? ['readease-theme-btn', 'is-active'] : ['readease-theme-btn']
+      });
+      btn.setCssProps({
+        '--readease-btn-bg': theme.backgroundColor,
+        '--readease-btn-fg': theme.textColor
+      });
+      btn.addEventListener('click', () => { void this.handleThemeClick(key); });
+    });
+
+    // Typography
+    const fontBlock = paneLook.createDiv();
+    fontBlock.createDiv({ cls: 'section-title', text: 'Typography' });
     this.createSliderWithProgress(
-      spacingBlock, 'Line', 1.0, 2.5, 0.1, this.plugin.settings.lineHeight, '',
-      async (v) => { this.plugin.settings.lineHeight = v; this.plugin.saveThemeCustomization(); await this.plugin.saveSettings(); this.plugin.applyStyles(); }
+      fontBlock, 'Size', 12, 32, 1, s.fontSize, 'px',
+      async (v) => { s.fontSize = v; await this.commit(); }
     );
     this.createSliderWithProgress(
-      spacingBlock, 'Paragraph', 0.5, 2.5, 0.1, this.plugin.settings.paragraphSpacing, 'em',
-      async (v) => { this.plugin.settings.paragraphSpacing = v; this.plugin.saveThemeCustomization(); await this.plugin.saveSettings(); this.plugin.applyStyles(); }
+      fontBlock, 'Weight', 300, 700, 100, s.fontWeight, '',
+      async (v) => { s.fontWeight = v; await this.commit(); }
     );
-    this.createSliderWithProgress(
-      spacingBlock, 'Letter', -1, 3, 0.1, this.plugin.settings.letterSpacing, 'px',
-      async (v) => { this.plugin.settings.letterSpacing = v; this.plugin.saveThemeCustomization(); await this.plugin.saveSettings(); this.plugin.applyStyles(); }
+    this.createDropdownRow(
+      fontBlock, 'Font', FONT_OPTIONS, s.fontFamily,
+      async (v) => { s.fontFamily = v; await this.commit(); }
     );
 
-    // ==========================================
-    // 4. LAYOUT
-    // ==========================================
-    const layoutBlock = scroll.createDiv();
-    layoutBlock.createDiv({ cls: 'section-title' }).textContent = 'Layout';
-
+    // Spacing (paragraph spacing lives in the reading-only tab)
+    const spacingBlock = paneLook.createDiv();
+    spacingBlock.createDiv({ cls: 'section-title', text: 'Spacing' });
     this.createSliderWithProgress(
-      layoutBlock, 'Width', 0, 1200, 50, this.plugin.settings.maxWidth, 'px',
-      async (v) => { this.plugin.settings.maxWidth = v; this.plugin.saveThemeCustomization(); await this.plugin.saveSettings(); this.plugin.applyStyles(); }
+      spacingBlock, 'Line', 1.0, 2.5, 0.1, s.lineHeight, '',
+      async (v) => { s.lineHeight = v; await this.commit(); }
     );
     this.createSliderWithProgress(
-      layoutBlock, 'Margin', 0, 100, 5, this.plugin.settings.pageMargin, 'px',
-      async (v) => { this.plugin.settings.pageMargin = v; this.plugin.saveThemeCustomization(); await this.plugin.saveSettings(); this.plugin.applyStyles(); }
+      spacingBlock, 'Letter', -1, 3, 0.1, s.letterSpacing, 'px',
+      async (v) => { s.letterSpacing = v; await this.commit(); }
+    );
+
+    // Layout
+    const layoutBlock = paneLook.createDiv();
+    layoutBlock.createDiv({ cls: 'section-title', text: 'Layout' });
+    this.createSliderWithProgress(
+      layoutBlock, 'Width', 0, 1200, 50, s.maxWidth, 'px',
+      async (v) => { s.maxWidth = v; await this.commit(); }
+    );
+    this.createSliderWithProgress(
+      layoutBlock, 'Margin', 0, 100, 5, s.pageMargin, 'px',
+      async (v) => { s.pageMargin = v; await this.commit(); }
     );
     this.createDropdownRow(
       layoutBlock, 'Align',
@@ -881,28 +678,100 @@ class ReadingSettingsModal extends Modal {
         { value: 'justify', display: 'Justify' },
         { value: 'center',  display: 'Center'  },
       ],
-      this.plugin.settings.textAlign,
-      async (v) => { this.plugin.settings.textAlign = v; this.plugin.saveThemeCustomization(); await this.plugin.saveSettings(); this.plugin.applyStyles(); }
+      s.textAlign,
+      async (v) => { s.textAlign = v; await this.commit(); }
+    );
+    this.createToggleRow(
+      layoutBlock, 'First-line indent', s.cjkIndent,
+      async (v) => { s.cjkIndent = v; await this.plugin.saveSettings(); this.plugin.applyStyles(); }
     );
 
-    // ==========================================
-    // 5. RESET
-    // ==========================================
-    const resetBlock = scroll.createDiv();
-    resetBlock.style.cssText = 'padding-top: 4px; padding-bottom: 8px;';
+    // Eye care (whole screen)
+    const eyeBlock = paneLook.createDiv();
+    eyeBlock.createDiv({ cls: 'section-title', text: 'Eye care' });
+    this.createDropdownRow(
+      eyeBlock, 'Auto theme',
+      [
+        { value: 'off',      display: 'Off'           },
+        { value: 'system',   display: 'Follow system' },
+        { value: 'schedule', display: 'By time'       },
+      ],
+      s.autoTheme,
+      async (v) => {
+        s.autoTheme = v as AutoThemeMode;
+        await this.plugin.saveSettings();
+        this.plugin.checkAutoTheme(true);
+      }
+    );
+    if (s.autoTheme !== 'off') {
+      eyeBlock.createDiv({ cls: 'readease-theme-hint', text: 'Choose the themes and times in the plugin settings' });
+    }
+    this.createSliderWithProgress(
+      eyeBlock, 'Warm filter', 0, 100, 5, s.warmFilter, '%',
+      async (v) => { s.warmFilter = v; await this.plugin.saveSettings(); this.plugin.applyStyles(); }
+    );
+    eyeBlock.createDiv({ cls: 'readease-theme-hint', text: 'Eye care applies to the whole screen' });
 
-    const resetBtn = resetBlock.createEl('button', { text: 'Reset Theme' });
-    resetBtn.style.cssText = `
-      padding: 8px 20px; border-radius: 8px; font-weight: 500; font-size: 13px;
-      width: 100%; cursor: pointer;
-      transition: all 0.15s cubic-bezier(0.4,0.0,0.2,1);
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-      letter-spacing: -0.08px;
-    `;
-    resetBtn.classList.add('mod-warning');
-    resetBtn.onmouseenter = () => { resetBtn.style.transform = 'translateY(-1px)'; };
-    resetBtn.onmouseleave = () => { resetBtn.style.transform = 'translateY(0)'; };
-    resetBtn.onclick = async () => { await this.plugin.resetCurrentTheme(); this.onOpen(); };
+    // Reset
+    const resetBlock = paneLook.createDiv({ cls: 'readease-reset-block' });
+    const resetBtn = resetBlock.createEl('button', {
+      text: 'Reset theme',
+      cls: ['readease-reset-btn', 'mod-warning']
+    });
+    resetBtn.addEventListener('click', () => { void this.handleResetClick(); });
+
+    // ==========================================
+    // TAB 2: READING ONLY
+    // ==========================================
+    paneReading.createDiv({ cls: 'readease-theme-hint', text: 'These work in reading view only' });
+
+    const paraBlock = paneReading.createDiv();
+    paraBlock.createDiv({ cls: 'section-title', text: 'Spacing' });
+    this.createSliderWithProgress(
+      paraBlock, 'Paragraph', 0.5, 2.5, 0.1, s.paragraphSpacing, 'em',
+      async (v) => { s.paragraphSpacing = v; await this.commit(); }
+    );
+
+    const aidBlock = paneReading.createDiv();
+    aidBlock.createDiv({ cls: 'section-title', text: 'Reading aids' });
+    this.createDropdownRow(
+      aidBlock, 'Reading ruler',
+      [
+        { value: 'off',       display: 'Off'       },
+        { value: 'highlight', display: 'Highlight' },
+        { value: 'spotlight', display: 'Spotlight' },
+      ],
+      s.rulerMode,
+      async (v) => { s.rulerMode = v as RulerMode; await this.plugin.saveSettings(); this.plugin.applyStyles(); }
+    );
+    this.createToggleRow(
+      aidBlock, 'Follow pointer', s.rulerFollow,
+      async (v) => { s.rulerFollow = v; await this.plugin.saveSettings(); this.plugin.applyStyles(); }
+    );
+    this.createDropdownRow(
+      aidBlock, 'Ruler height',
+      [
+        { value: '1', display: '1 line'  },
+        { value: '2', display: '2 lines' },
+        { value: '3', display: '3 lines' },
+      ],
+      String(s.rulerLines),
+      async (v) => { s.rulerLines = Number(v); await this.plugin.saveSettings(); this.plugin.applyStyles(); }
+    );
+    this.createToggleRow(
+      aidBlock, 'Paragraph focus', s.paragraphFocus,
+      async (v) => { s.paragraphFocus = v; await this.plugin.saveSettings(); this.plugin.applyStyles(); }
+    );
+
+    const cjkBlock = paneReading.createDiv();
+    cjkBlock.createDiv({ cls: 'section-title', text: 'Chinese reading' });
+    this.createToggleRow(
+      cjkBlock, 'Vertical writing', s.verticalWriting,
+      async (v) => { s.verticalWriting = v; await this.plugin.saveSettings(); this.plugin.applyStyles(); }
+    );
+    cjkBlock.createDiv({ cls: 'readease-theme-hint', text: 'Vertical writing is experimental and hides the ruler' });
+
+    showTab(this.tab);
   }
 
   onMouseDown(e: MouseEvent) {
@@ -912,44 +781,35 @@ class ReadingSettingsModal extends Modal {
     this.offsetX = e.clientX - rect.left;
     this.offsetY = e.clientY - rect.top;
     e.preventDefault();
-    document.body.style.cursor = 'grabbing';
-    document.addEventListener('mousemove', this.onMouseMove.bind(this));
-    document.addEventListener('mouseup',   this.onMouseUp.bind(this));
+    document.body.addClass('readease-dragging');
+    document.addEventListener('mousemove', this.onMouseMove);
+    document.addEventListener('mouseup',   this.onMouseUp);
   }
 
-  onMouseMove(e: MouseEvent) {
+  // 使用箭頭函式屬性，確保 add / removeEventListener 用的是同一個參照
+  private onMouseMove = (e: MouseEvent) => {
     if (!this.dragging) return;
     const x    = e.clientX - this.offsetX;
     const y    = e.clientY - this.offsetY;
     const maxX = window.innerWidth  - this.modalEl.offsetWidth;
     const maxY = window.innerHeight - this.modalEl.offsetHeight;
-    this.modalEl.style.left      = Math.max(0, Math.min(x, maxX)) + 'px';
-    this.modalEl.style.top       = Math.max(0, Math.min(y, maxY)) + 'px';
-    this.modalEl.style.bottom    = 'auto';
-    this.modalEl.style.right     = 'auto';
-    this.modalEl.style.transform = 'none';
-    this.hasMoved = true;
-  }
+    this.modalEl.setCssProps({
+      '--readease-left': `${Math.max(0, Math.min(x, maxX))}px`,
+      '--readease-top':  `${Math.max(0, Math.min(y, maxY))}px`
+    });
+    this.modalEl.addClass('readease-modal-moved');
+  };
 
-  onMouseUp() {
+  private onMouseUp = () => {
     this.dragging = false;
-    document.body.style.cursor = '';
-    document.removeEventListener('mousemove', this.onMouseMove.bind(this));
-    document.removeEventListener('mouseup',   this.onMouseUp.bind(this));
-  }
+    document.body.removeClass('readease-dragging');
+    document.removeEventListener('mousemove', this.onMouseMove);
+    document.removeEventListener('mouseup',   this.onMouseUp);
+  };
 
   onClose() {
+    this.onMouseUp();
     this.contentEl.empty();
-    document.querySelectorAll('.rm-glass-modal ').forEach(el => el.remove());
-    
-    // ← 新增
-  if (this.themeObserver) {
-    this.themeObserver.disconnect();
-    this.themeObserver = null;
-
-    // ← 新增：清除 plugin 持有的引用
-  this.plugin.settingsModal = null;
-
+    this.plugin.settingsModal = null;
   }
-}
 }

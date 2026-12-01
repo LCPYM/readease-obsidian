@@ -72,3 +72,636 @@
   padding: 4px 8px;
   font-size: 12px;
 }
+
+/* ===== Floating panel (formerly injected at runtime) ===== */
+/* ===== 下拉選單 ===== */
+.reading-settings-modal select {
+  background: var(--background-modifier-form-field) !important;
+  border: 1px solid var(--background-modifier-border) !important;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--text-normal);
+  font-weight: 400;
+  outline: none;
+  cursor: pointer;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  transition: all 0.15s cubic-bezier(0.4,0.0,0.2,1);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  letter-spacing: -0.08px;
+  text-align: center;
+  text-align-last: center;
+  width: 100%;
+}
+.reading-settings-modal select:hover {
+  background: var(--background-modifier-hover) !important;
+  border-color: var(--background-modifier-border-hover) !important;
+}
+.reading-settings-modal select:focus {
+  border-color: var(--interactive-accent) !important;
+  outline: none !important;
+}
+@media (max-width: 767px) {
+  .reading-settings-modal select {
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .reading-settings-modal select option {
+    text-align: center;
+  }
+}
+
+/* ===== 區塊標題 ===== */
+.reading-settings-modal .section-title {
+  font-weight: 600;
+  font-size: 13px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  color: var(--text-normal);
+  letter-spacing: -0.08px;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+}
+
+/* ===== 滑桿軌道 ===== */
+.reading-settings-modal input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  outline: none;
+  background: linear-gradient(
+    to right,
+    var(--interactive-accent) 0%,
+    var(--interactive-accent) var(--slider-progress, 50%),
+    var(--background-modifier-border) var(--slider-progress, 50%),
+    var(--background-modifier-border) 100%
+  );
+}
+.reading-settings-modal input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: transparent;
+}
+.reading-settings-modal input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: transparent;
+}
+
+/* ===== 滑桿拇指 - 橫向圓角矩形 ===== */
+.reading-settings-modal input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 15px;
+  border-radius: 11px;
+  background: var(--text-on-accent);
+  border: 1.5px solid var(--interactive-accent);
+  cursor: grab;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+  z-index: 2;
+  transition: all 0.12s cubic-bezier(0.4,0.0,0.2,1);
+  margin-top: 0px;
+}
+@media (max-width: 767px) {
+  .reading-settings-modal input[type="range"]::-webkit-slider-thumb {
+    margin-top: 2px;
+  }
+}
+.reading-settings-modal input[type="range"]::-moz-range-thumb {
+  width: 24px;
+  height: 15px;
+  border-radius: 11px;
+  background: var(--text-on-accent);
+  border: 1.5px solid var(--interactive-accent);
+  cursor: grab;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+  transition: all 0.12s cubic-bezier(0.4,0.0,0.2,1);
+}
+.reading-settings-modal input[type="range"]::-webkit-slider-thumb:hover {
+  box-shadow: 0 3px 8px rgba(0,0,0,0.2);
+  transform: scale(1.05);
+}
+.reading-settings-modal input[type="range"]:active::-webkit-slider-thumb {
+  cursor: grabbing;
+  transform: scale(1.08);
+}
+
+/* ===== 修正 Obsidian 設定項樣式 ===== */
+.reading-settings-modal .setting-item {
+  padding: 0 !important; margin: 0 !important;
+  border: none !important; display: contents !important;
+}
+.reading-settings-modal .setting-item-name { display: none !important; }
+
+/* ===== Header 區域 ===== */
+.rm-sticky-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 16px 12px 16px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+  cursor: move;
+  user-select: none;
+}
+.rm-sticky-header * {
+  cursor: move !important;
+}
+.rm-sticky-header .rm-close-btn,
+.rm-sticky-header .rm-close-btn * {
+  cursor: pointer !important;
+}
+
+/* ===== 關閉按鈕 ===== */
+.rm-close-btn {
+  background: var(--background-modifier-hover);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 50%;
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--text-muted);
+  transition: all 0.15s ease;
+  flex-shrink: 0;
+  line-height: 1;
+}
+.rm-close-btn:hover {
+  background: var(--background-modifier-border);
+  color: var(--text-normal);
+}
+
+/* ===== 數值標籤 ===== */
+.slider-value-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  letter-spacing: -0.08px;
+  min-width: 36px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+/* ===== Reset 按鈕 ===== */
+.reading-settings-modal .mod-warning {
+  background: rgba(255,69,58,0.1);
+  color: #FF453A;
+  border: 1px solid rgba(255,69,58,0.2);
+}
+.reading-settings-modal .mod-warning:hover {
+  background: rgba(255,69,58,0.15);
+  border-color: rgba(255,69,58,0.3);
+}
+
+/* ===== 電腦版：無遮罩 ===== */
+@media (min-width: 768px) {
+  .modal-container:has(.reading-settings-modal) { pointer-events: none; }
+  .modal-container:has(.reading-settings-modal) .modal-bg { display: none !important; }
+}
+/* ===== 手機版：半透明遮罩 ===== */
+@media (max-width: 767px) {
+  .modal-container:has(.reading-settings-modal) .modal-bg {
+    background: rgba(0,0,0,0.3) !important;
+  }
+}
+    
+
+/* ===== Reading view: values are CSS variables set by the plugin ===== */
+body.readease-active .markdown-reading-view {
+  background-color: var(--readease-bg) !important;
+  color: var(--readease-text) !important;
+  padding-left: var(--readease-margin) !important;
+  padding-right: var(--readease-margin) !important;
+}
+body.readease-active .markdown-reading-view .markdown-preview-view,
+body.readease-active .markdown-reading-view .markdown-preview-section {
+  font-family: var(--readease-font) !important;
+  font-size: var(--readease-size) !important;
+  font-weight: var(--readease-weight) !important;
+  line-height: var(--readease-line) !important;
+  letter-spacing: var(--readease-letter) !important;
+  text-align: var(--readease-align) !important;
+  color: var(--readease-text) !important;
+  max-width: var(--readease-max-width, none);
+  margin-left: auto;
+  margin-right: auto;
+}
+body.readease-active .markdown-reading-view p,
+body.readease-active .markdown-reading-view li,
+body.readease-active .markdown-reading-view div,
+body.readease-active .markdown-reading-view span {
+  font-family: var(--readease-font) !important;
+  font-size: var(--readease-size) !important;
+  font-weight: var(--readease-weight) !important;
+  line-height: var(--readease-line) !important;
+  letter-spacing: var(--readease-letter) !important;
+  color: var(--readease-text) !important;
+}
+body.readease-active .markdown-reading-view p {
+  margin-bottom: var(--readease-paragraph) !important;
+}
+body.readease-active .markdown-reading-view h1,
+body.readease-active .markdown-reading-view h2,
+body.readease-active .markdown-reading-view h3,
+body.readease-active .markdown-reading-view h4,
+body.readease-active .markdown-reading-view h5,
+body.readease-active .markdown-reading-view h6 {
+  font-family: var(--readease-font) !important;
+  color: var(--readease-text) !important;
+}
+body.readease-active .markdown-reading-view a {
+  color: var(--readease-link) !important;
+}
+
+/* ===== Floating panel: container ===== */
+.modal.readease-modal {
+  --readease-modal-rgb: 255, 255, 255;
+  position: fixed;
+  padding: 0;
+  overflow: hidden;
+  background-color: rgba(var(--readease-modal-rgb), var(--readease-modal-opacity, 1)) !important;
+  backdrop-filter: blur(40px) saturate(180%);
+  -webkit-backdrop-filter: blur(40px) saturate(180%);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  z-index: 1000;
+  pointer-events: all;
+}
+.theme-dark .modal.readease-modal {
+  --readease-modal-rgb: 30, 30, 30;
+}
+.modal.readease-modal-desktop {
+  top: 50%;
+  left: 16px;
+  right: auto;
+  bottom: auto;
+  transform: translateY(-50%);
+  width: 260px;
+  max-width: 260px;
+  max-height: 85vh;
+  border-radius: 16px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+}
+.modal.readease-modal-desktop.readease-modal-moved {
+  left: var(--readease-left);
+  top: var(--readease-top);
+  right: auto;
+  bottom: auto;
+  transform: none;
+}
+.modal.readease-modal-mobile {
+  top: auto;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  max-width: 100%;
+  max-height: 40vh;
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.25);
+}
+body.readease-dragging {
+  cursor: grabbing;
+}
+
+/* ===== Floating panel: content ===== */
+.reading-settings-modal {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+.readease-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  user-select: none;
+  flex: 1;
+  pointer-events: none;
+}
+.readease-title-icon {
+  font-size: 14px;
+  color: var(--text-muted);
+  opacity: 0.6;
+}
+.readease-title-text {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.41px;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+  color: var(--text-normal);
+}
+.rm-sticky-header .rm-close-btn {
+  pointer-events: all;
+}
+.readease-scroll-area {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 16px 16px 24px 16px;
+}
+.readease-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.readease-theme-hint {
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+  font-style: italic;
+}
+.readease-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.readease-theme-grid button.readease-theme-btn {
+  padding: 0;
+  height: 44px;
+  font-size: 11px;
+  border-radius: 8px;
+  background-color: var(--readease-btn-bg);
+  color: var(--readease-btn-fg);
+  border: 1.5px solid rgba(128, 128, 128, 0.2);
+  font-weight: 500;
+  transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  cursor: pointer;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  letter-spacing: -0.08px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  width: 100%;
+}
+.readease-theme-grid button.readease-theme-btn.is-active {
+  border-color: var(--interactive-accent);
+  font-weight: 600;
+}
+.readease-theme-grid button.readease-theme-btn:not(.is-active):hover {
+  opacity: 0.7;
+}
+.readease-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  margin-bottom: 10px;
+}
+.readease-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.readease-row-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-normal);
+  letter-spacing: -0.08px;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+}
+.readease-reset-block {
+  padding-top: 4px;
+  padding-bottom: 8px;
+}
+.readease-reset-block button.readease-reset-btn {
+  padding: 8px 20px;
+  border-radius: 8px;
+  font-weight: 500;
+  font-size: 13px;
+  width: 100%;
+  cursor: pointer;
+  transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  letter-spacing: -0.08px;
+}
+.readease-reset-block button.readease-reset-btn:hover {
+  transform: translateY(-1px);
+}
+
+/* ===== Plugin settings tab ===== */
+.readease-settings-note {
+  color: var(--text-accent);
+  margin-bottom: 10px;
+}
+.readease-settings-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 20px;
+}
+.readease-settings-theme-grid button.readease-settings-theme-btn {
+  padding: 10px;
+  border-radius: 6px;
+  background-color: var(--readease-btn-bg);
+  color: var(--readease-btn-fg);
+  border: 2px solid transparent;
+  font-size: 12px;
+}
+.readease-settings-theme-grid button.readease-settings-theme-btn.is-active {
+  border-color: var(--interactive-accent);
+}
+
+/* ── Eye care: warm filter ─────────────────────────────── */
+.readease-warm-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  background: #ff9a3c;
+  mix-blend-mode: multiply;
+  opacity: var(--readease-warm-opacity, 0);
+}
+.readease-warm-overlay.is-on {
+  display: block;
+}
+
+/* ── Reading aids: ruler ───────────────────────────────── */
+.readease-ruler-clip {
+  display: none;
+  position: fixed;
+  left: var(--readease-rv-left, 0);
+  top: var(--readease-rv-top, 0);
+  width: var(--readease-rv-width, 0);
+  height: var(--readease-rv-height, 0);
+  overflow: hidden;
+  z-index: 35;
+  pointer-events: none;
+}
+.readease-ruler-clip.is-on.is-highlight,
+.readease-ruler-clip.is-on.is-spotlight {
+  display: block;
+}
+.readease-ruler-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--readease-band-top, 0);
+  height: var(--readease-band-h, 24px);
+  border-radius: 4px;
+}
+.readease-ruler-clip.is-highlight .readease-ruler-band {
+  background: rgba(255, 214, 10, 0.28);
+}
+.readease-ruler-clip.is-highlight.is-dark .readease-ruler-band {
+  background: rgba(255, 255, 255, 0.12);
+}
+.readease-ruler-clip.is-spotlight .readease-ruler-band {
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45);
+}
+.readease-ruler-clip.is-spotlight.is-dark .readease-ruler-band {
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.6);
+}
+
+/* ── Reading aids: paragraph focus ─────────────────────── */
+.readease-focus-active .markdown-preview-section > *:not(.readease-focus-current) {
+  opacity: 0.3;
+  transition: opacity 0.15s ease;
+}
+.readease-focus-active .markdown-preview-section > .readease-focus-current {
+  opacity: 1;
+  transition: opacity 0.15s ease;
+}
+
+/* Panel: label and control on one line (toggles) */
+.readease-row.readease-row-inline {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* ── Chinese reading ───────────────────────────────────── */
+body.readease-active.readease-cjk-indent .markdown-reading-view .markdown-preview-section > div > p {
+  text-indent: 2em;
+}
+
+/* Vertical writing (experimental): columns run right to left, scrolling is sideways */
+body.readease-active.readease-vertical .markdown-reading-view .markdown-preview-view {
+  writing-mode: vertical-rl;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: none;
+  width: 100%;
+  margin: 0;
+}
+body.readease-active.readease-vertical .markdown-reading-view .markdown-preview-sizer.markdown-preview-section {
+  max-width: none;
+  width: auto;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+body.readease-active.readease-vertical .markdown-reading-view p {
+  margin-bottom: 0 !important;
+  margin-block-end: var(--readease-paragraph) !important;
+}
+
+/* ── Custom themes: share box ──────────────────────────── */
+.readease-share-area {
+  width: 100%;
+  margin-bottom: 8px;
+  font-family: var(--font-monospace);
+  font-size: 12px;
+}
+
+/* ===== Editing mode (opt-in): same theme in the editor, code left alone ===== */
+body.readease-active.readease-edit .markdown-source-view.mod-cm6 {
+  --font-text: var(--readease-font);
+  --font-text-size: var(--readease-size);
+  --line-height-normal: var(--readease-line);
+  --background-primary: var(--readease-bg);
+  --text-normal: var(--readease-text);
+  background-color: var(--readease-bg);
+  color: var(--readease-text);
+}
+body.readease-active.readease-edit .markdown-source-view.mod-cm6 .cm-scroller {
+  padding-left: var(--readease-margin);
+  padding-right: var(--readease-margin);
+}
+body.readease-active.readease-edit .markdown-source-view.mod-cm6 .cm-sizer {
+  max-width: var(--readease-max-width, none);
+  margin-left: auto;
+  margin-right: auto;
+}
+body.readease-active.readease-edit .markdown-source-view.mod-cm6 .cm-content {
+  font-family: var(--readease-font);
+  font-size: var(--readease-size);
+  font-weight: var(--readease-weight);
+  letter-spacing: var(--readease-letter);
+  color: var(--readease-text);
+}
+body.readease-active.readease-edit .markdown-source-view.mod-cm6 .cm-line {
+  line-height: var(--readease-line);
+}
+body.readease-active.readease-edit .markdown-source-view.mod-cm6 .cm-line:not(.HyperMD-codeblock) {
+  text-align: var(--readease-align);
+}
+/* headings take their colour from variables resolved before our override */
+body.readease-active.readease-edit .markdown-source-view.mod-cm6 .cm-header {
+  color: var(--readease-text);
+}
+body.readease-active.readease-edit .markdown-source-view.mod-cm6 .cm-cursor,
+body.readease-active.readease-edit .markdown-source-view.mod-cm6 .cm-dropCursor {
+  border-left-color: var(--readease-text);
+}
+body.readease-active.readease-edit .markdown-source-view.mod-cm6 .HyperMD-codeblock,
+body.readease-active.readease-edit .markdown-source-view.mod-cm6 .cm-inline-code {
+  letter-spacing: normal;
+}
+/* first-line indent: plain paragraph lines only */
+body.readease-active.readease-edit.readease-cjk-indent .markdown-source-view.mod-cm6 .cm-line:not([class*="HyperMD-"]):not([class*="frontmatter"]) {
+  text-indent: 2em;
+}
+
+/* ===== Panel: pinned switch, tabs, panes ===== */
+.reading-settings-modal .readease-pin {
+  flex-shrink: 0;
+  padding: 12px 16px 0 16px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.reading-settings-modal .readease-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: var(--background-modifier-hover);
+}
+.reading-settings-modal button.readease-tab {
+  flex: 1;
+  height: auto;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.reading-settings-modal button.readease-tab.is-active {
+  background: var(--background-primary);
+  color: var(--text-normal);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+.readease-pane {
+  display: none;
+  flex-direction: column;
+  gap: 24px;
+}
+.readease-pane.is-active {
+  display: flex;
+}

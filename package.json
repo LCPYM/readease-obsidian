@@ -1,7 +1,7 @@
 {
   "name": "readease-obsidian",
-  "version": "1.0.0",
-  "description": "Customise your Obsidian reading view with fonts, themes and spacing via a floating panel.",
+  "version": "1.1.0",
+  "description": "Customize the reading view and editor with themes, fonts, spacing, eye care and reading aids from a floating panel.",
   "main": "main.js",
   "type": "module",
   "scripts": {
@@ -10,7 +10,13 @@
     "version": "node version-bump.mjs && git add manifest.json versions.json",
     "lint": "eslint ."
   },
-  "keywords": ["obsidian", "reading", "typography", "fonts", "themes"],
+  "keywords": [
+    "obsidian",
+    "reading",
+    "typography",
+    "fonts",
+    "themes"
+  ],
   "license": "MIT",
   "devDependencies": {
     "@types/node": "^16.11.6",
