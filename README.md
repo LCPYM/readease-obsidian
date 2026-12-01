@@ -95,6 +95,26 @@ Switch instantly between curated themes designed for different moods and lightin
 
 ---
 
+## 🔄 Upgrading from an earlier version
+
+Your settings are kept. ReadEase merges what you saved with the defaults of new features, so nothing from 1.0.x is lost. Version 1.1 needs Obsidian 1.4.4 or later.
+
+| How you installed | How to update |
+|---|---|
+| Community plugins | Settings → Community plugins → Check for updates → Update |
+| BRAT | BRAT updates beta plugins automatically, or run **Check for updates** in BRAT |
+| Manual | Replace `main.js`, `manifest.json` and `styles.css` in `.obsidian/plugins/readease/` with the files from the [latest release](https://github.com/LCPYM/readease-obsidian/releases). Keep `data.json`, which holds your settings. Then reload Obsidian, or turn the plugin off and on |
+
+### What's new in 1.1
+- **Eye care** — auto theme by system mode or time of day, plus a warm filter
+- **Reading aids** — reading ruler (1–3 lines), paragraph focus, Atkinson Hyperlegible and Lexend fonts
+- **Custom themes** — your own colors, with export and import, and per-note or per-folder themes
+- **Chinese reading** — first-line indent and experimental vertical writing
+- **Editing mode** — optionally use the theme in the editor too
+- **New panel layout** — an *Appearance* tab and a *Reading only* tab, with the editing-mode switch pinned on top
+
+---
+
 ## 🎮 How to Use
 
 1. Click the **📖 book icon** in the left ribbon, or use the command palette (`Ctrl/Cmd + P` → *Open reading settings*)
@@ -112,6 +132,12 @@ Access via **Settings → ReadEase**:
 | Setting | Description |
 |---|---|
 | Modal opacity | How transparent the floating panel is (0.3–1.0) |
+| Custom themes | Save, delete, export and import your own themes |
+| Eye care | Auto theme (follow system or by time), the light and dark theme to use, night start and end, warm filter |
+| Reading aids | Reading ruler, follow pointer, ruler height, paragraph focus |
+| Chinese reading | First-line indent, vertical writing (experimental) |
+| Editing mode | Apply the theme in the editor too |
+| Per-note themes | Turn it on or off and set folder rules |
 
 ---
 
