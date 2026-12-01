@@ -544,6 +544,7 @@ class ReadingSettingsModal extends Modal {
 
     const isMobile = window.innerWidth < 768;
     modalEl.addClass('readease-modal');
+    this.containerEl.addClass('readease-modal-container');
     modalEl.toggleClass('readease-modal-mobile', isMobile);
     modalEl.toggleClass('readease-modal-desktop', !isMobile);
     modalEl.setCssProps({
@@ -558,7 +559,7 @@ class ReadingSettingsModal extends Modal {
     }
 
     const titleDiv = stickyHeader.createDiv({ cls: 'readease-title' });
-    titleDiv.createEl('span', { text: '☰', cls: 'readease-title-icon' });
+    titleDiv.createSpan({ text: '☰', cls: 'readease-title-icon' });
     titleDiv.createEl('h2', { text: this.plugin.manifest.name, cls: 'readease-title-text' });
 
     // ===== 滾動區 =====
@@ -618,7 +619,10 @@ class ReadingSettingsModal extends Modal {
     }
 
     const themeGrid = themeBlock.createDiv({ cls: 'readease-theme-grid' });
-    Object.entries(this.plugin.allThemes()).forEach(([key, theme]) => {
+    const allThemes = this.plugin.allThemes();
+    Object.keys(allThemes).forEach(key => {
+      const theme = allThemes[key];
+      if (!theme) return;
       const hasCustom = !!s.themeCustomizations[key];
       const isActive  = s.currentTheme === key;
       const btn = themeGrid.createEl('button', {

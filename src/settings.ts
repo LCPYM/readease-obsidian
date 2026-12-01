@@ -272,7 +272,8 @@ export class ReadEaseSettingTab extends PluginSettingTab {
 
   private themeChoices(): Record<string, string> {
     const out: Record<string, string> = {};
-    Object.entries(this.plugin.allThemes()).forEach(([key, theme]) => { out[key] = theme.name; });
+    const all = this.plugin.allThemes();
+    Object.keys(all).forEach(key => { out[key] = all[key]?.name ?? key; });
     return out;
   }
 
@@ -309,8 +310,9 @@ export class ReadEaseSettingTab extends PluginSettingTab {
           }
         }));
 
-    const custom = Object.entries(plugin.settings.customThemes);
-    custom.forEach(([id, theme]) => {
+    Object.keys(plugin.settings.customThemes).forEach(id => {
+      const theme = plugin.settings.customThemes[id];
+      if (!theme) return;
       new Setting(containerEl)
         .setName(theme.name)
         .setDesc(plugin.settings.currentTheme === id ? 'In use' : '')
@@ -608,7 +610,10 @@ export class ReadEaseSettingTab extends PluginSettingTab {
     
     const themeContainer = containerEl.createDiv({ cls: 'readease-settings-theme-grid' });
 
-    Object.entries(this.plugin.allThemes()).forEach(([key, theme]) => {
+    const allThemes = this.plugin.allThemes();
+    Object.keys(allThemes).forEach(key => {
+      const theme = allThemes[key];
+      if (!theme) return;
       const hasThemeCustom = !!this.plugin.settings.themeCustomizations[key];
       const isActive = this.plugin.settings.currentTheme === key;
       const btn = themeContainer.createEl('button', {

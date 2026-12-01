@@ -1,6 +1,6 @@
 {
   "name": "readease-obsidian",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Customize the reading view and editor with themes, fonts, spacing, eye care and reading aids from a floating panel.",
   "main": "main.js",
   "type": "module",
