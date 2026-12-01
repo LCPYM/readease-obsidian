@@ -705,3 +705,100 @@ body.readease-active.readease-edit.readease-cjk-indent .markdown-source-view.mod
 .readease-pane.is-active {
   display: flex;
 }
+
+/* ===== Panel layout (desktop and mobile): compact chrome, one scroll layer ===== */
+.modal.readease-modal {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden !important;
+}
+/* the content element has no padding of its own and never scrolls itself */
+.modal.readease-modal .reading-settings-modal {
+  min-height: 0;
+  height: auto;
+  max-height: none;
+  padding: 0;
+  overflow: hidden !important;
+}
+.modal.readease-modal .readease-title-text {
+  font-size: 15px;
+}
+.modal.readease-modal .readease-pin {
+  padding: 8px 14px 0 14px;
+}
+.modal.readease-modal .readease-pin .readease-row {
+  margin-bottom: 6px;
+}
+.modal.readease-modal .readease-tabs {
+  margin-bottom: 8px;
+}
+/* the only scrolling layer */
+.modal.readease-modal .readease-scroll-area {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.modal.readease-modal .readease-scroll,
+.modal.readease-modal .readease-pane {
+  gap: 14px;
+}
+.modal.readease-modal .readease-row {
+  margin-bottom: 4px;
+}
+.modal.readease-modal .section-title {
+  padding-bottom: 4px;
+  margin-bottom: 4px;
+}
+.modal.readease-modal .readease-theme-grid button.readease-theme-btn {
+  height: 36px;
+}
+
+/* Desktop: height follows the content, up to almost the full window */
+.modal.readease-modal-desktop {
+  max-height: 92vh;
+}
+.modal.readease-modal-desktop .reading-settings-modal {
+  flex: 0 1 auto;
+}
+.modal.readease-modal-desktop .rm-sticky-header {
+  padding: 10px 36px 8px 14px;
+}
+.modal.readease-modal-desktop .readease-scroll-area {
+  flex: 0 1 auto;
+  padding: 10px 14px 14px;
+}
+
+/* Mobile bottom sheet: fixed height so the scroll area always has room */
+.modal.readease-modal-mobile {
+  height: 60vh;
+  max-height: 60vh;
+}
+@supports (height: 1dvh) {
+  .modal.readease-modal-mobile {
+    height: 60dvh;
+    max-height: 60dvh;
+  }
+}
+@media (max-height: 500px) {
+  .modal.readease-modal-mobile {
+    height: 85vh;
+    max-height: 85vh;
+  }
+}
+.modal.readease-modal-mobile .reading-settings-modal {
+  flex: 1 1 auto;
+}
+.modal.readease-modal-mobile .rm-sticky-header {
+  padding: 10px 56px 8px 14px;
+}
+.modal.readease-modal-mobile .modal-close-button {
+  top: 6px;
+  right: 10px;
+  width: 32px;
+  height: 32px;
+}
+.modal.readease-modal-mobile .readease-scroll-area {
+  flex: 1 1 0;
+  padding: 10px 14px calc(16px + env(safe-area-inset-bottom));
+}
