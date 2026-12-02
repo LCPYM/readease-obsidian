@@ -802,3 +802,59 @@ body.readease-active.readease-edit.readease-cjk-indent .markdown-source-view.mod
   flex: 1 1 0;
   padding: 10px 14px calc(16px + env(safe-area-inset-bottom));
 }
+
+/* ===== Desktop row fix: full-width controls, no clipped text ===== */
+.modal.readease-modal .reading-settings-modal .setting-item-control {
+  display: block;
+  width: 100%;
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 0;
+  justify-content: flex-start;
+}
+.modal.readease-modal .reading-settings-modal select,
+.modal.readease-modal .reading-settings-modal select.dropdown {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  min-height: 32px;
+  line-height: 1.4;
+  padding: 5px 24px 5px 10px;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  text-align-last: center;
+}
+.modal.readease-modal .readease-row-top {
+  gap: 8px;
+  min-height: 20px;
+  line-height: 1.4;
+}
+.modal.readease-modal .readease-row-label {
+  line-height: 1.4;
+  white-space: normal;
+}
+.modal.readease-modal .slider-value-label {
+  line-height: 1.4;
+  min-width: 40px;
+  white-space: nowrap;
+}
+.modal.readease-modal .reading-settings-modal input[type="number"],
+.modal.readease-modal .reading-settings-modal input[type="text"] {
+  box-sizing: border-box;
+  height: auto;
+  min-height: 28px;
+  line-height: 1.4;
+  padding: 3px 6px;
+}
+@media (max-width: 767px) {
+  .modal.readease-modal .reading-settings-modal select,
+  .modal.readease-modal .reading-settings-modal select.dropdown {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+}
