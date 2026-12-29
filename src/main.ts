@@ -466,19 +466,21 @@ class ReadingSettingsModal extends Modal {
       text: `${currentValue}${unit}`
     });
 
-    const sliderWrap = wrap.createDiv();
+    const sliderWrap = wrap.createDiv({ cls: 'readease-slider-wrap' });
     new Setting(sliderWrap).addSlider(slider => {
       const sliderEl = slider.sliderEl;
+      // the fill ends under the centre of the thumb, so it only needs the 0–1 position
       const updateProgress = (val: number) => {
-        const pct = ((val - min) / (max - min)) * 100;
-        sliderEl.setCssProps({ '--slider-progress': `${pct}%` });
+        const ratio = max > min ? (val - min) / (max - min) : 0;
+        sliderEl.setCssProps({ '--slider-ratio': `${Math.min(1, Math.max(0, ratio))}` });
         valueEl.textContent = `${Math.round(val * 100) / 100}${unit}`;
       };
       slider
         .setLimits(min, max, step)
         .setValue(currentValue)
         .onChange(async (val) => { updateProgress(val); await onChange(val); });
-      updateProgress(currentValue);
+      // the browser snaps the value to the step grid, so show what the slider really holds
+      updateProgress(sliderEl.valueAsNumber);
     });
   }
 
@@ -656,7 +658,7 @@ class ReadingSettingsModal extends Modal {
     const spacingBlock = paneLook.createDiv();
     spacingBlock.createDiv({ cls: 'section-title', text: 'Spacing' });
     this.createSliderWithProgress(
-      spacingBlock, 'Line', 1.0, 2.5, 0.1, s.lineHeight, '',
+      spacingBlock, 'Line', 1.0, 2.5, 0.05, s.lineHeight, '',
       async (v) => { s.lineHeight = v; await this.commit(); }
     );
     this.createSliderWithProgress(

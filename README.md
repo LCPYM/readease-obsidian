@@ -113,6 +113,16 @@ Your settings are kept. ReadEase merges what you saved with the defaults of new 
 - **Editing mode** — optionally use the theme in the editor too
 - **New panel layout** — an *Appearance* tab and a *Reading only* tab, with the editing-mode switch pinned on top
 
+### Changelog (1.1.x)
+
+| Version | Changes |
+|---|---|
+| 1.1.4 | Fixed the slider fill not lining up with its thumb; the *Line* slider now moves in steps of 0.05 so theme values such as 1.65 and 1.75 are shown correctly; removed the duplicate number box next to each slider |
+| 1.1.3 | Fixed clipped dropdowns and slider rows in the desktop panel |
+| 1.1.2 | Compact panel layout with a single scroll area; fixed the mobile panel height |
+| 1.1.1 | Addressed the community review warnings |
+| 1.1.0 | Eye care, reading aids, custom themes, Chinese reading, editing mode, new panel layout |
+
 ---
 
 ## 🎮 How to Use
