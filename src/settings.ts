@@ -39,6 +39,7 @@ export interface ReadEaseSettings {
   cjkIndent: boolean;
   verticalWriting: boolean;
   applyInEditor: boolean;
+  applyTheme: boolean;  // false = leave the note's look alone, reading aids only
 }
 
 export type AutoThemeMode = 'off' | 'system' | 'schedule';
@@ -58,6 +59,7 @@ export interface DeviceSettings {
   textColor: string;
   currentTheme: string;
   themeCustomizations: { [themeName: string]: ThemeCustomization };
+  applyTheme?: boolean;  // missing in data saved before 1.2.0
 }
 
 export interface ThemeCustomization {
@@ -104,7 +106,8 @@ export const DEFAULT_SETTINGS: ReadEaseSettings = {
   folderRules: [],
   cjkIndent: false,
   verticalWriting: false,
-  applyInEditor: false
+  applyInEditor: false,
+  applyTheme: true
 }
 
 export const PRESET_THEMES = {

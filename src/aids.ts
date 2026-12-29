@@ -49,7 +49,7 @@ export class ReadingAids {
 
     this.clipEl.toggleClass('is-highlight', s.rulerMode === 'highlight');
     this.clipEl.toggleClass('is-spotlight', s.rulerMode === 'spotlight');
-    this.clipEl.toggleClass('is-dark', s.darkMode);
+    this.clipEl.toggleClass('is-dark', s.applyTheme ? s.darkMode : document.body.classList.contains('theme-dark'));
     if (s.rulerMode === 'off') this.clipEl.removeClass('is-on');
     if (!s.paragraphFocus) this.clearFocus();
 
@@ -95,11 +95,11 @@ export class ReadingAids {
 
     if (s.rulerMode !== 'off') {
       const fixed = Platform.isMobile || !s.rulerFollow;
-      const probe = s.verticalWriting ? null : (fixed ? this.centreProbe() : this.pointerProbe());
+      const probe = this.plugin.isVertical() ? null : (fixed ? this.centreProbe() : this.pointerProbe());
       if (probe) {
         const r = probe.view.getBoundingClientRect();
         const lines = Math.max(1, Math.min(3, Math.round(s.rulerLines)));
-        const h = Math.max(16, Math.round(s.fontSize * s.lineHeight * lines));
+        const h = Math.max(16, Math.round(this.lineHeight(probe.view) * lines));
         this.clipEl.setCssProps({
           '--readease-rv-left': `${r.left}px`,
           '--readease-rv-top': `${r.top}px`,
@@ -118,6 +118,16 @@ export class ReadingAids {
       const probe = Platform.isMobile ? this.centreProbe() : this.pointerProbe();
       if (probe) this.focusAt(probe.x, probe.y, probe.view);
     }
+  }
+
+  /** Height of one line of note text, as it is actually shown. */
+  private lineHeight(view: HTMLElement): number {
+    const s = this.plugin.settings;
+    if (s.applyTheme) return s.fontSize * s.lineHeight;
+    const text = view.querySelector('.markdown-preview-section p, .markdown-preview-section li') ?? view;
+    const style = window.getComputedStyle(text);
+    // line-height can be the keyword "normal", which is about 1.2 times the font size
+    return parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
   }
 
   /** Mark the top-level block of the reading view under (x, y) as the one to keep bright. */

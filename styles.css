@@ -667,6 +667,12 @@ body.readease-active.readease-edit.readease-cjk-indent .markdown-source-view.mod
   text-indent: 2em;
 }
 
+/* Panel controls that do nothing while theme and typography are off */
+.reading-settings-modal .readease-is-off {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
 /* ===== Panel: pinned switch, tabs, panes ===== */
 .reading-settings-modal .readease-pin {
   flex-shrink: 0;

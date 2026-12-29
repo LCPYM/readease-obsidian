@@ -56,6 +56,12 @@ export default class ReadEasePlugin extends Plugin {
     });
 
     this.addCommand({
+      id: 'toggle-theme',
+      name: 'Toggle theme and typography',
+      callback: () => { void this.setApplyTheme(!this.settings.applyTheme); }
+    });
+
+    this.addCommand({
       id: 'use-theme-for-note',
       name: 'Use current theme for this note',
       callback: () => { void this.setNoteTheme(true); }
@@ -73,7 +79,7 @@ export default class ReadEasePlugin extends Plugin {
     this.applyStyles();
 
     // Auto theme: re-check when Obsidian's light/dark mode changes and once a minute
-    this.registerEvent(this.app.workspace.on('css-change', () => { this.checkAutoTheme(); }));
+    this.registerEvent(this.app.workspace.on('css-change', () => { this.checkAutoTheme(); this.aids?.update(); }));
     this.registerInterval(window.setInterval(() => { this.checkAutoTheme(); }, 60 * 1000));
     this.app.workspace.onLayoutReady(() => { this.checkAutoTheme(); this.applyNoteTheme(); });
 
@@ -81,7 +87,7 @@ export default class ReadEasePlugin extends Plugin {
     this.registerEvent(this.app.workspace.on('file-open', () => {
       this.applyNoteTheme();
       // Obsidian restores the old scroll position of a note a moment after opening it
-      if (this.settings.verticalWriting) window.setTimeout(() => { this.resetReadingScroll(); }, 150);
+      if (this.isVertical()) window.setTimeout(() => { this.resetReadingScroll(); }, 150);
     }));
     this.registerEvent(this.app.workspace.on('active-leaf-change', () => { this.applyNoteTheme(); }));
     this.registerEvent(this.app.metadataCache.on('changed', (file) => {
@@ -90,7 +96,7 @@ export default class ReadEasePlugin extends Plugin {
 
     // Vertical writing scrolls sideways, so map the mouse wheel onto it
     this.registerDomEvent(document, 'wheel', (e) => {
-      if (!this.settings.verticalWriting || !(e.target instanceof Element)) return;
+      if (!this.isVertical() || !(e.target instanceof Element)) return;
       const scroller = e.target.closest<HTMLElement>('.markdown-reading-view .markdown-preview-view');
       if (!scroller || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
       e.preventDefault();
@@ -151,6 +157,7 @@ export default class ReadEasePlugin extends Plugin {
       this.settings.textColor           = deviceConfig.textColor;
       this.settings.currentTheme        = deviceConfig.currentTheme;
       this.settings.themeCustomizations = deviceConfig.themeCustomizations || {};
+      this.settings.applyTheme          = deviceConfig.applyTheme ?? true;
     }
   }
 
@@ -168,9 +175,26 @@ export default class ReadEasePlugin extends Plugin {
       backgroundColor:     this.settings.backgroundColor,
       textColor:           this.settings.textColor,
       currentTheme:        this.settings.currentTheme,
-      themeCustomizations: this.settings.themeCustomizations
+      themeCustomizations: this.settings.themeCustomizations,
+      applyTheme:          this.settings.applyTheme
     };
     this.settings.deviceSettings[this.deviceId] = deviceConfig;
+  }
+
+  isVertical(): boolean {
+    return this.settings.applyTheme && this.settings.verticalWriting;
+  }
+
+  /** Master switch: off leaves notes as Obsidian shows them; reading aids and warm filter stay. */
+  async setApplyTheme(value: boolean) {
+    this.settings.applyTheme = value;
+    // saveSettings() skips the device entry while a note theme is showing, so set it here
+    const device = this.settings.deviceSettings[this.deviceId];
+    if (device) device.applyTheme = value;
+    await this.saveSettings();
+    this.applyStyles();
+    this.settingsModal?.onOpen();
+    new Notice(value ? 'Theme and typography on' : 'Theme and typography off');
   }
 
   detectAndApplySystemTheme() {
@@ -392,12 +416,13 @@ export default class ReadEasePlugin extends Plugin {
   /** 把目前設定寫成 CSS 變數；實際樣式規則全部在 styles.css */
   applyStyles() {
     const s = this.settings;
-    document.body.addClass('readease-active');
+    document.body.toggleClass('readease-active', s.applyTheme);
     document.body.toggleClass('readease-cjk-indent', s.cjkIndent);
     document.body.toggleClass('readease-vertical', s.verticalWriting);
     document.body.toggleClass('readease-edit', s.applyInEditor);
-    if (s.verticalWriting !== this.lastVertical) {
-      this.lastVertical = s.verticalWriting;
+    const vertical = this.isVertical();
+    if (vertical !== this.lastVertical) {
+      this.lastVertical = vertical;
       this.resetReadingScroll();
     }
     document.body.setCssProps({
@@ -417,7 +442,7 @@ export default class ReadEasePlugin extends Plugin {
 
     // 網上字體只在被選用時才下載
     const web = FONT_OPTIONS.find(o => o.value === s.fontFamily)?.web;
-    if (web) void ensureWebFont(web);
+    if (web && s.applyTheme) void ensureWebFont(web);
 
     this.aids?.update();
   }
@@ -578,6 +603,10 @@ class ReadingSettingsModal extends Modal {
     const pin = contentEl.createDiv({ cls: 'readease-pin' });
     scrollArea.before(pin);
     this.createToggleRow(
+      pin, 'Apply theme and typography', s.applyTheme,
+      async (v) => { await this.plugin.setApplyTheme(v); }
+    );
+    this.createToggleRow(
       pin, 'Apply in editing mode', s.applyInEditor,
       async (v) => {
         s.applyInEditor = v;
@@ -695,8 +724,9 @@ class ReadingSettingsModal extends Modal {
     // Eye care (whole screen)
     const eyeBlock = paneLook.createDiv();
     eyeBlock.createDiv({ cls: 'section-title', text: 'Eye care' });
+    const autoBlock = eyeBlock.createDiv();
     this.createDropdownRow(
-      eyeBlock, 'Auto theme',
+      autoBlock, 'Auto theme',
       [
         { value: 'off',      display: 'Off'           },
         { value: 'system',   display: 'Follow system' },
@@ -710,7 +740,7 @@ class ReadingSettingsModal extends Modal {
       }
     );
     if (s.autoTheme !== 'off') {
-      eyeBlock.createDiv({ cls: 'readease-theme-hint', text: 'Choose the themes and times in the plugin settings' });
+      autoBlock.createDiv({ cls: 'readease-theme-hint', text: 'Choose the themes and times in the plugin settings' });
     }
     this.createSliderWithProgress(
       eyeBlock, 'Warm filter', 0, 100, 5, s.warmFilter, '%',
@@ -776,6 +806,18 @@ class ReadingSettingsModal extends Modal {
       async (v) => { s.verticalWriting = v; await this.plugin.saveSettings(); this.plugin.applyStyles(); }
     );
     cjkBlock.createDiv({ cls: 'readease-theme-hint', text: 'Vertical writing is experimental and hides the ruler' });
+
+    // Controls that change nothing while the master switch is off
+    const off = !s.applyTheme;
+    [
+      pin.children[1], themeBlock, fontBlock, spacingBlock, layoutBlock,
+      autoBlock, resetBlock, paraBlock, cjkBlock
+    ].forEach(el => {
+      if (!(el instanceof HTMLElement)) return;
+      el.toggleClass('readease-is-off', off);
+      el.toggleAttribute('inert', off);
+    });
+    if (off) lookHint.setText('Theme and typography are off. Reading aids and warm filter still work.');
 
     showTab(this.tab);
   }
