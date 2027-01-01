@@ -20,3 +20,7 @@ data.json
 
 # TypeScript 編譯快取
 *.tsbuildinfo
+
+# 本機交接資料（含本機路徑，不入 repo）
+HANDOFF.md
+handoff-tools/
