@@ -1,5 +1,5 @@
 import { App, Modal, Notice, Platform, Plugin, Setting } from 'obsidian';
-import { DEFAULT_SETTINGS, ReadEaseSettings, ReadEaseSettingTab, PRESET_THEMES, DeviceSettings, AutoThemeMode, RulerMode } from './settings';
+import { DEFAULT_SETTINGS, ReadEaseSettings, ReadEaseSettingTab, PRESET_THEMES, DeviceSettings, AutoThemeMode, RulerStyle } from './settings';
 import { ThemeDef, parseThemeExport, resolveThemeKey, matchFolderRule } from './themes';
 import { FONT_OPTIONS } from './fonts';
 import { ensureWebFont, unloadWebFonts } from './webfonts';
@@ -56,9 +56,9 @@ export default class ReadEasePlugin extends Plugin {
     });
 
     this.addCommand({
-      id: 'toggle-theme',
-      name: 'Toggle theme and typography',
-      callback: () => { void this.setApplyTheme(!this.settings.applyTheme); }
+      id: 'toggle-reading-aids-only',
+      name: 'Toggle reading aids only',
+      callback: () => { void this.setAidsOnly(!this.settings.aidsOnly); }
     });
 
     this.addCommand({
@@ -122,6 +122,8 @@ export default class ReadEasePlugin extends Plugin {
     this.settings.themeCustomizations = data?.themeCustomizations ?? {};
     this.settings.customThemes = data?.customThemes ?? {};
     this.settings.folderRules = data?.folderRules ?? [];
+    // before 1.2.0 the style was only stored as the ruler mode
+    if (!data?.rulerStyle && data?.rulerMode && data.rulerMode !== 'off') this.settings.rulerStyle = data.rulerMode;
   }
 
   async saveSettings() {
@@ -157,7 +159,7 @@ export default class ReadEasePlugin extends Plugin {
       this.settings.textColor           = deviceConfig.textColor;
       this.settings.currentTheme        = deviceConfig.currentTheme;
       this.settings.themeCustomizations = deviceConfig.themeCustomizations || {};
-      this.settings.applyTheme          = deviceConfig.applyTheme ?? true;
+      this.settings.aidsOnly            = deviceConfig.aidsOnly ?? false;
     }
   }
 
@@ -176,25 +178,25 @@ export default class ReadEasePlugin extends Plugin {
       textColor:           this.settings.textColor,
       currentTheme:        this.settings.currentTheme,
       themeCustomizations: this.settings.themeCustomizations,
-      applyTheme:          this.settings.applyTheme
+      aidsOnly:            this.settings.aidsOnly
     };
     this.settings.deviceSettings[this.deviceId] = deviceConfig;
   }
 
   isVertical(): boolean {
-    return this.settings.applyTheme && this.settings.verticalWriting;
+    return !this.settings.aidsOnly && this.settings.verticalWriting;
   }
 
-  /** Master switch: off leaves notes as Obsidian shows them; reading aids and warm filter stay. */
-  async setApplyTheme(value: boolean) {
-    this.settings.applyTheme = value;
+  /** Master switch: on leaves notes as Obsidian shows them; reading aids and warm filter stay. */
+  async setAidsOnly(value: boolean) {
+    this.settings.aidsOnly = value;
     // saveSettings() skips the device entry while a note theme is showing, so set it here
     const device = this.settings.deviceSettings[this.deviceId];
-    if (device) device.applyTheme = value;
+    if (device) device.aidsOnly = value;
     await this.saveSettings();
     this.applyStyles();
     this.settingsModal?.onOpen();
-    new Notice(value ? 'Theme and typography on' : 'Theme and typography off');
+    new Notice(value ? 'Reading aids only: on' : 'Reading aids only: off');
   }
 
   detectAndApplySystemTheme() {
@@ -416,7 +418,7 @@ export default class ReadEasePlugin extends Plugin {
   /** 把目前設定寫成 CSS 變數；實際樣式規則全部在 styles.css */
   applyStyles() {
     const s = this.settings;
-    document.body.toggleClass('readease-active', s.applyTheme);
+    document.body.toggleClass('readease-active', !s.aidsOnly);
     document.body.toggleClass('readease-cjk-indent', s.cjkIndent);
     document.body.toggleClass('readease-vertical', s.verticalWriting);
     document.body.toggleClass('readease-edit', s.applyInEditor);
@@ -442,7 +444,7 @@ export default class ReadEasePlugin extends Plugin {
 
     // 網上字體只在被選用時才下載
     const web = FONT_OPTIONS.find(o => o.value === s.fontFamily)?.web;
-    if (web && s.applyTheme) void ensureWebFont(web);
+    if (web && !s.aidsOnly) void ensureWebFont(web);
 
     this.aids?.update();
   }
@@ -457,7 +459,7 @@ class ReadingSettingsModal extends Modal {
   private dragging = false;
   private offsetX  = 0;
   private offsetY  = 0;
-  private tab: 'look' | 'reading' = 'look';
+  private tab: 'look' | 'aids' = 'look';
 
   constructor(app: App, plugin: ReadEasePlugin) {
     super(app);
@@ -595,17 +597,13 @@ class ReadingSettingsModal extends Modal {
 
     const s = this.plugin.settings;
     const paneLook = scroll.createDiv({ cls: 'readease-pane' });
-    const paneReading = scroll.createDiv({ cls: 'readease-pane' });
+    const paneAids = scroll.createDiv({ cls: 'readease-pane' });
 
     // ==========================================
     // PINNED: editing-mode switch + tabs (outside the scroll area)
     // ==========================================
     const pin = contentEl.createDiv({ cls: 'readease-pin' });
     scrollArea.before(pin);
-    this.createToggleRow(
-      pin, 'Apply theme and typography', s.applyTheme,
-      async (v) => { await this.plugin.setApplyTheme(v); }
-    );
     this.createToggleRow(
       pin, 'Apply in editing mode', s.applyInEditor,
       async (v) => {
@@ -615,13 +613,17 @@ class ReadingSettingsModal extends Modal {
         lookHint.setText(v ? 'Applies in reading view and editing mode' : 'Applies in reading view. Turn on editing mode above to use it in the editor too.');
       }
     );
+    this.createToggleRow(
+      pin, 'Apply reading aids only', s.aidsOnly,
+      async (v) => { await this.plugin.setAidsOnly(v); }
+    );
     const tabBar = pin.createDiv({ cls: 'readease-tabs' });
-    const panes: { id: 'look' | 'reading'; label: string; el: HTMLElement }[] = [
+    const panes: { id: 'look' | 'aids'; label: string; el: HTMLElement }[] = [
       { id: 'look',    label: 'Appearance',   el: paneLook    },
-      { id: 'reading', label: 'Reading only', el: paneReading },
+      { id: 'aids',    label: 'Reading aids', el: paneAids },
     ];
     const tabButtons: HTMLElement[] = [];
-    const showTab = (id: 'look' | 'reading') => {
+    const showTab = (id: 'look' | 'aids') => {
       this.tab = id;
       panes.forEach((pane, i) => {
         pane.el.toggleClass('is-active', pane.id === id);
@@ -636,7 +638,7 @@ class ReadingSettingsModal extends Modal {
     });
 
     // ==========================================
-    // TAB 1: APPEARANCE (reading view, plus editing mode when enabled)
+    // TAB 1: APPEARANCE (everything the master switch turns off)
     // ==========================================
     const lookHint = paneLook.createDiv({ cls: 'readease-theme-hint' });
 
@@ -683,7 +685,7 @@ class ReadingSettingsModal extends Modal {
       async (v) => { s.fontFamily = v; await this.commit(); }
     );
 
-    // Spacing (paragraph spacing lives in the reading-only tab)
+    // Spacing
     const spacingBlock = paneLook.createDiv();
     spacingBlock.createDiv({ cls: 'section-title', text: 'Spacing' });
     this.createSliderWithProgress(
@@ -693,6 +695,10 @@ class ReadingSettingsModal extends Modal {
     this.createSliderWithProgress(
       spacingBlock, 'Letter', -1, 3, 0.1, s.letterSpacing, 'px',
       async (v) => { s.letterSpacing = v; await this.commit(); }
+    );
+    this.createSliderWithProgress(
+      spacingBlock, 'Paragraph', 0.5, 2.5, 0.1, s.paragraphSpacing, 'em',
+      async (v) => { s.paragraphSpacing = v; await this.commit(); }
     );
 
     // Layout
@@ -716,17 +722,25 @@ class ReadingSettingsModal extends Modal {
       s.textAlign,
       async (v) => { s.textAlign = v; await this.commit(); }
     );
+
+    // Chinese reading
+    const cjkBlock = paneLook.createDiv();
+    cjkBlock.createDiv({ cls: 'section-title', text: 'Chinese reading' });
     this.createToggleRow(
-      layoutBlock, 'First-line indent', s.cjkIndent,
+      cjkBlock, 'First-line indent', s.cjkIndent,
       async (v) => { s.cjkIndent = v; await this.plugin.saveSettings(); this.plugin.applyStyles(); }
     );
+    this.createToggleRow(
+      cjkBlock, 'Vertical writing', s.verticalWriting,
+      async (v) => { s.verticalWriting = v; await this.plugin.saveSettings(); this.plugin.applyStyles(); }
+    );
+    cjkBlock.createDiv({ cls: 'readease-theme-hint', text: 'Vertical writing is experimental, for reading view only, and hides the ruler' });
 
-    // Eye care (whole screen)
-    const eyeBlock = paneLook.createDiv();
-    eyeBlock.createDiv({ cls: 'section-title', text: 'Eye care' });
-    const autoBlock = eyeBlock.createDiv();
+    // Auto theme
+    const autoBlock = paneLook.createDiv();
+    autoBlock.createDiv({ cls: 'section-title', text: 'Auto theme' });
     this.createDropdownRow(
-      autoBlock, 'Auto theme',
+      autoBlock, 'Switch theme',
       [
         { value: 'off',      display: 'Off'           },
         { value: 'system',   display: 'Follow system' },
@@ -742,11 +756,6 @@ class ReadingSettingsModal extends Modal {
     if (s.autoTheme !== 'off') {
       autoBlock.createDiv({ cls: 'readease-theme-hint', text: 'Choose the themes and times in the plugin settings' });
     }
-    this.createSliderWithProgress(
-      eyeBlock, 'Warm filter', 0, 100, 5, s.warmFilter, '%',
-      async (v) => { s.warmFilter = v; await this.plugin.saveSettings(); this.plugin.applyStyles(); }
-    );
-    eyeBlock.createDiv({ cls: 'readease-theme-hint', text: 'Eye care applies to the whole screen' });
 
     // Reset
     const resetBlock = paneLook.createDiv({ cls: 'readease-reset-block' });
@@ -757,35 +766,43 @@ class ReadingSettingsModal extends Modal {
     resetBtn.addEventListener('click', () => { void this.handleResetClick(); });
 
     // ==========================================
-    // TAB 2: READING ONLY
+    // TAB 2: READING AIDS (reading view and editing mode)
     // ==========================================
-    paneReading.createDiv({ cls: 'readease-theme-hint', text: 'These work in reading view only' });
+    paneAids.createDiv({ cls: 'readease-theme-hint', text: 'These work in reading view and editing mode' });
 
-    const paraBlock = paneReading.createDiv();
-    paraBlock.createDiv({ cls: 'section-title', text: 'Spacing' });
-    this.createSliderWithProgress(
-      paraBlock, 'Paragraph', 0.5, 2.5, 0.1, s.paragraphSpacing, 'em',
-      async (v) => { s.paragraphSpacing = v; await this.commit(); }
+    const rulerBlock = paneAids.createDiv();
+    rulerBlock.createDiv({ cls: 'section-title', text: 'Ruler' });
+    let rulerOptions: HTMLElement | null = null;
+    const enableRulerOptions = (on: boolean) => {
+      rulerOptions?.toggleClass('readease-is-off', !on);
+      rulerOptions?.toggleAttribute('inert', !on);
+    };
+    this.createToggleRow(
+      rulerBlock, 'Reading ruler', s.rulerMode !== 'off',
+      async (v) => {
+        s.rulerMode = v ? s.rulerStyle : 'off';
+        enableRulerOptions(v);
+        await this.plugin.saveSettings();
+        this.plugin.applyStyles();
+      }
     );
-
-    const aidBlock = paneReading.createDiv();
-    aidBlock.createDiv({ cls: 'section-title', text: 'Reading aids' });
+    rulerOptions = rulerBlock.createDiv();
     this.createDropdownRow(
-      aidBlock, 'Reading ruler',
+      rulerOptions, 'Style',
       [
-        { value: 'off',       display: 'Off'       },
         { value: 'highlight', display: 'Highlight' },
         { value: 'spotlight', display: 'Spotlight' },
       ],
-      s.rulerMode,
-      async (v) => { s.rulerMode = v as RulerMode; await this.plugin.saveSettings(); this.plugin.applyStyles(); }
-    );
-    this.createToggleRow(
-      aidBlock, 'Follow pointer', s.rulerFollow,
-      async (v) => { s.rulerFollow = v; await this.plugin.saveSettings(); this.plugin.applyStyles(); }
+      s.rulerStyle,
+      async (v) => {
+        s.rulerStyle = v as RulerStyle;
+        if (s.rulerMode !== 'off') s.rulerMode = s.rulerStyle;
+        await this.plugin.saveSettings();
+        this.plugin.applyStyles();
+      }
     );
     this.createDropdownRow(
-      aidBlock, 'Ruler height',
+      rulerOptions, 'Height',
       [
         { value: '1', display: '1 line'  },
         { value: '2', display: '2 lines' },
@@ -795,29 +812,34 @@ class ReadingSettingsModal extends Modal {
       async (v) => { s.rulerLines = Number(v); await this.plugin.saveSettings(); this.plugin.applyStyles(); }
     );
     this.createToggleRow(
-      aidBlock, 'Paragraph focus', s.paragraphFocus,
+      rulerOptions, 'Follow pointer', s.rulerFollow,
+      async (v) => { s.rulerFollow = v; await this.plugin.saveSettings(); this.plugin.applyStyles(); }
+    );
+    enableRulerOptions(s.rulerMode !== 'off');
+
+    const focusBlock = paneAids.createDiv();
+    focusBlock.createDiv({ cls: 'section-title', text: 'Focus' });
+    this.createToggleRow(
+      focusBlock, 'Paragraph focus', s.paragraphFocus,
       async (v) => { s.paragraphFocus = v; await this.plugin.saveSettings(); this.plugin.applyStyles(); }
     );
 
-    const cjkBlock = paneReading.createDiv();
-    cjkBlock.createDiv({ cls: 'section-title', text: 'Chinese reading' });
-    this.createToggleRow(
-      cjkBlock, 'Vertical writing', s.verticalWriting,
-      async (v) => { s.verticalWriting = v; await this.plugin.saveSettings(); this.plugin.applyStyles(); }
+    const eyeBlock = paneAids.createDiv();
+    eyeBlock.createDiv({ cls: 'section-title', text: 'Eye care' });
+    this.createSliderWithProgress(
+      eyeBlock, 'Warm filter', 0, 100, 5, s.warmFilter, '%',
+      async (v) => { s.warmFilter = v; await this.plugin.saveSettings(); this.plugin.applyStyles(); }
     );
-    cjkBlock.createDiv({ cls: 'readease-theme-hint', text: 'Vertical writing is experimental and hides the ruler' });
+    eyeBlock.createDiv({ cls: 'readease-theme-hint', text: 'The warm filter covers the whole screen' });
 
-    // Controls that change nothing while the master switch is off
-    const off = !s.applyTheme;
-    [
-      pin.children[1], themeBlock, fontBlock, spacingBlock, layoutBlock,
-      autoBlock, resetBlock, paraBlock, cjkBlock
-    ].forEach(el => {
-      if (!(el instanceof HTMLElement)) return;
+    // Controls that change nothing while the master switch is on
+    const off = s.aidsOnly;
+    [pin.children[0], ...Array.from(paneLook.children)].forEach(el => {
+      if (!(el instanceof HTMLElement) || el === lookHint) return;
       el.toggleClass('readease-is-off', off);
       el.toggleAttribute('inert', off);
     });
-    if (off) lookHint.setText('Theme and typography are off. Reading aids and warm filter still work.');
+    if (off) lookHint.setText('Reading aids only is on. Theme and typography are not applied.');
 
     showTab(this.tab);
   }

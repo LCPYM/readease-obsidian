@@ -2,6 +2,7 @@ import { MarkdownView, Platform } from 'obsidian';
 import type ReadEasePlugin from './main';
 
 const READING_VIEW = '.markdown-reading-view';
+const SOURCE_VIEW = '.markdown-source-view';
 const SECTION_CLASS = 'markdown-preview-section';
 
 /**
@@ -12,6 +13,9 @@ export class ReadingAids {
   private warmEl!: HTMLElement;
   private clipEl!: HTMLElement;
   private bandEl!: HTMLElement;
+  private editFocusEl!: HTMLElement;  // paragraph focus in editing mode
+  private caretEl: HTMLElement | null = null;  // the editor line holding the text cursor
+  private lastMoved: 'pointer' | 'caret' = 'pointer';
   private frame = 0;
   private pointerX = 0;
   private pointerY = 0;
@@ -25,17 +29,28 @@ export class ReadingAids {
     this.warmEl = document.body.createDiv({ cls: 'readease-warm-overlay' });
     this.clipEl = document.body.createDiv({ cls: 'readease-ruler-clip' });
     this.bandEl = this.clipEl.createDiv({ cls: 'readease-ruler-band' });
+    // drawn as an overlay: the editor redraws its lines, so classes on them would not last
+    this.editFocusEl = document.body.createDiv({ cls: ['readease-ruler-clip', 'readease-focus-clip'] });
+    this.editFocusEl.createDiv({ cls: 'readease-ruler-band' });
 
     this.plugin.registerDomEvent(document, 'pointermove', (e) => {
       if (e.pointerType === 'touch') return;
       this.pointerX = e.clientX;
       this.pointerY = e.clientY;
       this.hasPointer = true;
+      this.lastMoved = 'pointer';
       this.schedule();
     });
     // scroll events do not bubble, so listen in the capture phase
     this.plugin.registerDomEvent(document, 'scroll', () => { this.schedule(); }, { capture: true, passive: true });
     this.plugin.registerEvent(this.plugin.app.workspace.on('active-leaf-change', () => { this.schedule(); }));
+    // switching between reading and editing mode only changes the layout
+    this.plugin.registerEvent(this.plugin.app.workspace.on('layout-change', () => {
+      this.schedule();
+      window.setTimeout(() => { this.schedule(); }, 100);
+    }));
+    this.plugin.registerDomEvent(document, 'selectionchange', () => { this.trackCaret(); });
+    this.plugin.registerDomEvent(window, 'resize', () => { this.schedule(); });
 
     this.update();
   }
@@ -49,9 +64,11 @@ export class ReadingAids {
 
     this.clipEl.toggleClass('is-highlight', s.rulerMode === 'highlight');
     this.clipEl.toggleClass('is-spotlight', s.rulerMode === 'spotlight');
-    this.clipEl.toggleClass('is-dark', s.applyTheme ? s.darkMode : document.body.classList.contains('theme-dark'));
     if (s.rulerMode === 'off') this.clipEl.removeClass('is-on');
-    if (!s.paragraphFocus) this.clearFocus();
+    if (!s.paragraphFocus) {
+      this.clearFocus();
+      this.editFocusEl.removeClass('is-on');
+    }
 
     this.schedule();
   }
@@ -62,6 +79,7 @@ export class ReadingAids {
     this.clearFocus();
     this.warmEl.remove();
     this.clipEl.remove();
+    this.editFocusEl.remove();
   }
 
   private schedule() {
@@ -72,59 +90,161 @@ export class ReadingAids {
     });
   }
 
-  /** The middle of the active reading view (used on mobile, or when the ruler is fixed). */
-  private centreProbe(): { x: number; y: number; view: HTMLElement } | null {
+  /** The active note view and whether it is being edited. */
+  private activeView(): { view: HTMLElement; editing: boolean } | null {
     const md = this.plugin.app.workspace.getActiveViewOfType(MarkdownView);
-    const view = md?.contentEl.querySelector<HTMLElement>(READING_VIEW);
-    if (!view) return null;
-    const r = view.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2, view };
+    if (!md) return null;
+    const editing = md.getMode() === 'source';
+    const view = md.contentEl.querySelector<HTMLElement>(editing ? `${SOURCE_VIEW} .cm-scroller` : READING_VIEW);
+    return view ? { view, editing } : null;
   }
 
-  /** The mouse pointer, if it is over a reading view. */
-  private pointerProbe(): { x: number; y: number; view: HTMLElement } | null {
+  /** The middle of the view. */
+  private centreProbe(view: HTMLElement): { x: number; y: number } {
+    const r = view.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+
+  /** The mouse pointer, if it is over the view. */
+  private pointerProbe(view: HTMLElement): { x: number; y: number } | null {
     if (!this.hasPointer) return null;
     const el = document.elementFromPoint(this.pointerX, this.pointerY);
-    const view = el?.closest<HTMLElement>(READING_VIEW);
-    return view ? { x: this.pointerX, y: this.pointerY, view } : null;
+    return el && view.contains(el) ? { x: this.pointerX, y: this.pointerY } : null;
+  }
+
+  private trackCaret() {
+    const node = document.getSelection()?.focusNode;
+    const el = node?.instanceOf(Element) ? node : node?.parentElement;
+    const line = el?.closest<HTMLElement>('.cm-line');
+    if (!line) return;  // keep the last line while the cursor is elsewhere, e.g. in the panel
+    this.caretEl = line;
+    this.lastMoved = 'caret';
+    this.schedule();
+  }
+
+  /** Where the text cursor is, if it is in this view. */
+  private caretProbe(view: HTMLElement): { x: number; y: number; line: HTMLElement } | null {
+    const line = this.caretEl;
+    if (!line || !view.contains(line)) return null;
+    let r = line.getBoundingClientRect();
+    // on a wrapped line, use the row the cursor is on rather than the whole line
+    const sel = document.getSelection();
+    if (sel?.focusNode && line.contains(sel.focusNode)) {
+      const range = document.createRange();
+      range.setStart(sel.focusNode, sel.focusOffset);
+      r = range.getClientRects()[0] ?? r;
+    }
+    return { x: r.left, y: r.top + r.height / 2, line };
+  }
+
+  /**
+   * The editor line both aids work from, so they never point at different places:
+   * whichever of the pointer (desktop) or the text cursor moved last.
+   */
+  private editorAnchor(view: HTMLElement): { x: number; y: number; line: HTMLElement } | null {
+    const pointer = !Platform.isMobile && this.lastMoved === 'pointer' ? this.pointerProbe(view) : null;
+    if (pointer) {
+      // look in the middle of the text column, so the side margins work too
+      const content = (view.querySelector('.cm-content') ?? view).getBoundingClientRect();
+      const line = document.elementFromPoint(content.left + content.width / 2, pointer.y)?.closest<HTMLElement>('.cm-line');
+      if (line && view.contains(line)) return { ...pointer, line };
+    }
+    return this.caretProbe(view);
   }
 
   private render() {
     const s = this.plugin.settings;
-    if (s.rulerMode === 'off' && !s.paragraphFocus) return;
+    const active = this.activeView();
+    const vertical = active !== null && !active.editing && this.plugin.isVertical();
 
-    if (s.rulerMode !== 'off') {
-      const fixed = Platform.isMobile || !s.rulerFollow;
-      const probe = this.plugin.isVertical() ? null : (fixed ? this.centreProbe() : this.pointerProbe());
-      if (probe) {
-        const r = probe.view.getBoundingClientRect();
-        const lines = Math.max(1, Math.min(3, Math.round(s.rulerLines)));
-        const h = Math.max(16, Math.round(this.lineHeight(probe.view) * lines));
-        this.clipEl.setCssProps({
-          '--readease-rv-left': `${r.left}px`,
-          '--readease-rv-top': `${r.top}px`,
-          '--readease-rv-width': `${r.width}px`,
-          '--readease-rv-height': `${r.height}px`,
-          '--readease-band-top': `${probe.y - r.top - h / 2}px`,
-          '--readease-band-h': `${h}px`,
-        });
-        this.clipEl.addClass('is-on');
-      } else {
-        this.clipEl.removeClass('is-on');
+    this.renderRuler(active && !vertical ? active : null);
+
+    if (s.paragraphFocus && active?.editing) {
+      this.renderEditorFocus(active.view);
+    } else {
+      this.editFocusEl.removeClass('is-on');
+      if (s.paragraphFocus && active) {
+        const probe = Platform.isMobile ? this.centreProbe(active.view) : this.pointerProbe(active.view);
+        if (probe) this.focusAt(probe.x, probe.y, active.view);
       }
-    }
-
-    if (s.paragraphFocus) {
-      const probe = Platform.isMobile ? this.centreProbe() : this.pointerProbe();
-      if (probe) this.focusAt(probe.x, probe.y, probe.view);
     }
   }
 
-  /** Height of one line of note text, as it is actually shown. */
-  private lineHeight(view: HTMLElement): number {
+  private renderRuler(active: { view: HTMLElement; editing: boolean } | null) {
     const s = this.plugin.settings;
-    if (s.applyTheme) return s.fontSize * s.lineHeight;
-    const text = view.querySelector('.markdown-preview-section p, .markdown-preview-section li') ?? view;
+    let probe: { x: number; y: number; line?: HTMLElement } | null = null;
+    if (s.rulerMode !== 'off' && active) {
+      const { view, editing } = active;
+      if (!s.rulerFollow) probe = this.centreProbe(view);
+      else if (editing) probe = this.editorAnchor(view) ?? (Platform.isMobile ? this.centreProbe(view) : null);
+      else probe = Platform.isMobile ? this.centreProbe(view) : this.pointerProbe(view);
+    }
+    if (!probe || !active) {
+      this.clipEl.removeClass('is-on');
+      return;
+    }
+    const lines = Math.max(1, Math.min(3, Math.round(s.rulerLines)));
+    const h = Math.max(16, Math.round(this.lineHeight(active, probe.line) * lines));
+    const top = active.view.getBoundingClientRect().top;
+    this.place(this.clipEl, active, probe.y - top - h / 2, h);
+  }
+
+  /** Dim the editor above and below the paragraph that holds the text cursor. */
+  private renderEditorFocus(view: HTMLElement) {
+    const line = this.editorAnchor(view)?.line;
+    if (!line) {
+      this.editFocusEl.removeClass('is-on');
+      return;
+    }
+    // a paragraph is the run of non-empty lines around the cursor
+    const inParagraph = (el: Element | null): el is HTMLElement =>
+      !!el && el.classList.contains('cm-line') && !el.classList.contains('HyperMD-header')
+      && (el.textContent ?? '').trim() !== '';
+    let first = line;
+    let last = line;
+    if (inParagraph(line)) {
+      for (let el = first.previousElementSibling; inParagraph(el); el = el.previousElementSibling) first = el;
+      for (let el = last.nextElementSibling; inParagraph(el); el = el.nextElementSibling) last = el;
+    }
+    const top = first.getBoundingClientRect().top;
+    const height = last.getBoundingClientRect().bottom - top;
+    this.editFocusEl.setCssProps({ '--readease-focus-bg': this.backgroundOf(view) });
+    this.place(this.editFocusEl, { view, editing: true }, top - view.getBoundingClientRect().top, height);
+  }
+
+  /** The colour behind the text, so that covering text with it looks like fading. */
+  private backgroundOf(view: HTMLElement): string {
+    for (let el: HTMLElement | null = view; el; el = el.parentElement) {
+      const color = window.getComputedStyle(el).backgroundColor;
+      if (color !== 'transparent' && color !== 'rgba(0, 0, 0, 0)') return color;
+    }
+    return 'var(--background-primary)';
+  }
+
+  /** Lay an overlay over the view with its band at the given height. */
+  private place(el: HTMLElement, active: { view: HTMLElement; editing: boolean }, top: number, height: number) {
+    const s = this.plugin.settings;
+    const themed = !s.aidsOnly && (!active.editing || s.applyInEditor);
+    el.toggleClass('is-dark', themed ? s.darkMode : document.body.classList.contains('theme-dark'));
+    const r = active.view.getBoundingClientRect();
+    el.setCssProps({
+      '--readease-rv-left': `${r.left}px`,
+      '--readease-rv-top': `${r.top}px`,
+      '--readease-rv-width': `${r.width}px`,
+      '--readease-rv-height': `${r.height}px`,
+      '--readease-band-top': `${top}px`,
+      '--readease-band-h': `${height}px`,
+    });
+    el.addClass('is-on');
+  }
+
+  /** Height of one line of note text, as it is actually shown. */
+  private lineHeight(active: { view: HTMLElement; editing: boolean }, anchor?: HTMLElement): number {
+    const s = this.plugin.settings;
+    if (!active.editing && !s.aidsOnly) return s.fontSize * s.lineHeight;
+    const text = anchor
+      ?? active.view.querySelector(active.editing ? '.cm-line' : '.markdown-preview-section p, .markdown-preview-section li')
+      ?? active.view;
     const style = window.getComputedStyle(text);
     // line-height can be the keyword "normal", which is about 1.2 times the font size
     return parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;

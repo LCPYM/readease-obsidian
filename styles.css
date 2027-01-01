@@ -573,6 +573,17 @@ body.readease-dragging {
   opacity: 1;
   transition: opacity 0.15s ease;
 }
+/* editing mode: a see-through sheet in the background colour, open at the current paragraph.
+   0.7 here matches the 0.3 text opacity used in reading view. */
+.readease-ruler-clip.readease-focus-clip.is-on {
+  display: block;
+  opacity: 0.7;
+  z-index: 34; /* under the ruler (35), so that the spotlight darkens the whole page evenly */
+}
+.readease-focus-clip .readease-ruler-band {
+  border-radius: 0;
+  box-shadow: 0 0 0 100vmax var(--readease-focus-bg, var(--background-primary));
+}
 
 /* Panel: label and control on one line (toggles) */
 .readease-row.readease-row-inline {

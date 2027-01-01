@@ -29,6 +29,7 @@ export interface ReadEaseSettings {
   warmFilter: number;   // 0–100
   // 閱讀輔助
   rulerMode: RulerMode;
+  rulerStyle: RulerStyle;  // used when the ruler is switched on
   rulerFollow: boolean;  // true = follow pointer, false = fixed in the middle
   rulerLines: number;    // 1–3 lines tall
   paragraphFocus: boolean;
@@ -39,11 +40,12 @@ export interface ReadEaseSettings {
   cjkIndent: boolean;
   verticalWriting: boolean;
   applyInEditor: boolean;
-  applyTheme: boolean;  // false = leave the note's look alone, reading aids only
+  aidsOnly: boolean;  // true = leave the note's look alone
 }
 
 export type AutoThemeMode = 'off' | 'system' | 'schedule';
-export type RulerMode = 'off' | 'highlight' | 'spotlight';
+export type RulerStyle = 'highlight' | 'spotlight';
+export type RulerMode = 'off' | RulerStyle;
 
 export interface DeviceSettings {
   fontSize: number;
@@ -59,7 +61,7 @@ export interface DeviceSettings {
   textColor: string;
   currentTheme: string;
   themeCustomizations: { [themeName: string]: ThemeCustomization };
-  applyTheme?: boolean;  // missing in data saved before 1.2.0
+  aidsOnly?: boolean;  // missing in data saved before 1.2.0
 }
 
 export interface ThemeCustomization {
@@ -98,6 +100,7 @@ export const DEFAULT_SETTINGS: ReadEaseSettings = {
   nightEnd: '07:00',
   warmFilter: 0,
   rulerMode: 'off',
+  rulerStyle: 'highlight',
   rulerFollow: true,
   rulerLines: 1,
   paragraphFocus: false,
@@ -107,7 +110,7 @@ export const DEFAULT_SETTINGS: ReadEaseSettings = {
   cjkIndent: false,
   verticalWriting: false,
   applyInEditor: false,
-  applyTheme: true
+  aidsOnly: false
 }
 
 export const PRESET_THEMES = {
@@ -529,19 +532,31 @@ export class ReadEaseSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName('Reading ruler')
-      .setDesc('Follow your pointer with a line guide in reading view. On mobile it stays in the middle of the screen. Highlight tints the current line, while spotlight dims everything else.')
-      .addDropdown(dd => dd
-        .addOptions({ off: 'Off', highlight: 'Highlight', spotlight: 'Spotlight' })
-        .setValue(s.rulerMode)
+      .setDesc('A line guide for reading and editing. On mobile it stays in the middle of the screen in reading view, and follows the text cursor in editing mode.')
+      .addToggle(toggle => toggle
+        .setValue(s.rulerMode !== 'off')
         .onChange(async (v) => {
-          s.rulerMode = v as RulerMode;
+          s.rulerMode = v ? s.rulerStyle : 'off';
+          await this.plugin.saveSettings();
+          this.plugin.applyStyles();
+        }));
+
+    new Setting(containerEl)
+      .setName('Ruler style')
+      .setDesc('Highlight tints the current line, while spotlight dims everything else')
+      .addDropdown(dd => dd
+        .addOptions({ highlight: 'Highlight', spotlight: 'Spotlight' })
+        .setValue(s.rulerStyle)
+        .onChange(async (v) => {
+          s.rulerStyle = v as RulerStyle;
+          if (s.rulerMode !== 'off') s.rulerMode = s.rulerStyle;
           await this.plugin.saveSettings();
           this.plugin.applyStyles();
         }));
 
     new Setting(containerEl)
       .setName('Follow pointer')
-      .setDesc('Turn off to keep the ruler fixed in the middle of the page. On mobile it is always fixed.')
+      .setDesc('Follow the pointer, or the text cursor while typing. Turn off to keep the ruler in the middle of the page.')
       .addToggle(toggle => toggle
         .setValue(s.rulerFollow)
         .onChange(async (v) => {
@@ -564,7 +579,7 @@ export class ReadEaseSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName('Paragraph focus')
-      .setDesc('In reading view, fade every block except the one under your pointer')
+      .setDesc('Fade everything except one paragraph: under your pointer in reading view, at the text cursor in editing mode')
       .addToggle(toggle => toggle
         .setValue(s.paragraphFocus)
         .onChange(async (v) => {
