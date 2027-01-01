@@ -11,6 +11,8 @@ export interface ThemeDef {
   textAlign: string;
   backgroundColor: string;
   textColor: string;
+  /** A gradient drawn over backgroundColor (built-in themes only). */
+  backgroundImage?: string;
   maxWidth?: number;
   pageMargin?: number;
 }

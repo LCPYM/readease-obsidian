@@ -1,5 +1,6 @@
-import { Notice, Platform, Plugin, Setting, setIcon } from 'obsidian';
+import { MarkdownView, Notice, Platform, Plugin, Setting } from 'obsidian';
 import { FloatingPanel } from './panel';
+import { BoldStrength, boldWordStarts } from './boldstarts';
 import { DEFAULT_SETTINGS, ReadEaseSettings, ReadEaseSettingTab, PRESET_THEMES, AutoThemeMode, RulerStyle } from './settings';
 import { DeviceKind, findLegacyId } from './devices';
 import { ThemeDef, parseThemeExport, resolveThemeKey, matchFolderRule } from './themes';
@@ -7,10 +8,11 @@ import { FONT_OPTIONS } from './fonts';
 import { ensureWebFont, unloadWebFonts } from './webfonts';
 import { ReadingAids } from './aids';
 import { isNightTime } from './eyecare';
+import { WhatsNewModal, WHATS_NEW_VERSION } from './whatsnew';
 
 // CSS variables written to <body>; the rules that use them live in styles.css
 const STYLE_VARS = [
-  '--readease-bg', '--readease-text', '--readease-margin', '--readease-font',
+  '--readease-bg', '--readease-bg-image', '--readease-text', '--readease-margin', '--readease-font',
   '--readease-size', '--readease-weight', '--readease-line', '--readease-letter',
   '--readease-align', '--readease-max-width', '--readease-paragraph', '--readease-link',
 ];
@@ -18,6 +20,8 @@ const STYLE_VARS = [
 export default class ReadEasePlugin extends Plugin {
   settings: ReadEaseSettings;
   private deviceId: DeviceKind;
+  // strength the open notes were drawn with, or null when bold word starts is off
+  private drawnBold: BoldStrength | null = null;
   settingsModal: ReadingSettingsPanel | null = null;
   aids?: ReadingAids;
   private lastAutoTarget: string | null = null;
@@ -38,6 +42,7 @@ export default class ReadEasePlugin extends Plugin {
   }
 
   async onload() {
+    const isNewInstall = !(await this.loadData());
     await this.loadSettings();
     this.deviceId = this.getDeviceKind();
     const isNewProfile = !this.settings.deviceSettings[this.deviceId];
@@ -76,6 +81,23 @@ export default class ReadEasePlugin extends Plugin {
       callback: () => { void this.setNoteTheme(false); }
     });
 
+    this.addCommand({
+      id: 'toggle-bold-word-starts',
+      name: 'Toggle ease bold',
+      callback: () => {
+        this.settings.boldStarts = !this.settings.boldStarts;
+        void this.saveSettings().then(() => {
+          this.applyStyles();
+          this.settingsModal?.onOpen();
+        });
+      }
+    });
+
+    // must be registered before applyStyles() redraws the open notes
+    this.registerMarkdownPostProcessor((el) => {
+      if (this.settings.boldStarts) boldWordStarts(el, this.settings.boldStrength);
+    });
+
     this.addSettingTab(new ReadEaseSettingTab(this.app, this));
 
     this.aids = new ReadingAids(this);
@@ -85,7 +107,11 @@ export default class ReadEasePlugin extends Plugin {
     // Auto theme: re-check when Obsidian's light/dark mode changes and once a minute
     this.registerEvent(this.app.workspace.on('css-change', () => { this.checkAutoTheme(); this.aids?.update(); }));
     this.registerInterval(window.setInterval(() => { this.checkAutoTheme(); }, 60 * 1000));
-    this.app.workspace.onLayoutReady(() => { this.checkAutoTheme(); this.applyNoteTheme(); });
+    this.app.workspace.onLayoutReady(() => {
+      this.checkAutoTheme();
+      this.applyNoteTheme();
+      void this.showWhatsNew(isNewInstall);
+    });
 
     // Per-note themes
     this.registerEvent(this.app.workspace.on('file-open', () => {
@@ -112,7 +138,7 @@ export default class ReadEasePlugin extends Plugin {
     this.settingsModal?.close();
     this.aids?.unload();
     unloadWebFonts();
-    document.body.removeClass('readease-active', 'readease-cjk-indent', 'readease-vertical', 'readease-edit');
+    document.body.removeClass('readease-active', 'readease-cjk-indent', 'readease-vertical', 'readease-edit', 'readease-bold');
     const cleared: Record<string, string> = {};
     STYLE_VARS.forEach(name => { cleared[name] = ''; });
     document.body.setCssProps(cleared);
@@ -128,6 +154,14 @@ export default class ReadEasePlugin extends Plugin {
     this.settings.folderRules = data?.folderRules ?? [];
     // before 1.2.0 the style was only stored as the ruler mode
     if (!data?.rulerStyle && data?.rulerMode && data.rulerMode !== 'off') this.settings.rulerStyle = data.rulerMode;
+  }
+
+  /** Tell the user once what this release changed. */
+  private async showWhatsNew(isNewInstall: boolean) {
+    if (this.settings.lastSeenVersion === WHATS_NEW_VERSION) return;
+    this.settings.lastSeenVersion = WHATS_NEW_VERSION;
+    await this.saveSettings();
+    new WhatsNewModal(this.app, isNewInstall, () => { this.openSettingsModal(); }).open();
   }
 
   async saveSettings() {
@@ -194,6 +228,8 @@ export default class ReadEasePlugin extends Plugin {
     s.rulerLines          = config.rulerLines      ?? s.rulerLines;
     s.paragraphFocus      = config.paragraphFocus  ?? s.paragraphFocus;
     s.warmFilter          = config.warmFilter      ?? s.warmFilter;
+    s.boldStarts          = config.boldStarts      ?? s.boldStarts;
+    s.boldStrength        = config.boldStrength    ?? s.boldStrength;
     s.applyInEditor       = config.applyInEditor   ?? s.applyInEditor;
     s.cjkIndent           = config.cjkIndent       ?? s.cjkIndent;
     s.verticalWriting     = config.verticalWriting ?? s.verticalWriting;
@@ -211,6 +247,8 @@ export default class ReadEasePlugin extends Plugin {
       rulerLines:      s.rulerLines,
       paragraphFocus:  s.paragraphFocus,
       warmFilter:      s.warmFilter,
+      boldStarts:      s.boldStarts,
+      boldStrength:    s.boldStrength,
       applyInEditor:   s.applyInEditor,
       cjkIndent:       s.cjkIndent,
       verticalWriting: s.verticalWriting,
@@ -237,6 +275,17 @@ export default class ReadEasePlugin extends Plugin {
       themeCustomizations: s.themeCustomizations,
       ...own
     };
+  }
+
+  /** Turning bold word starts off is pure CSS; turning it on needs the notes drawn again. */
+  private redrawForBold() {
+    const wanted = this.settings.boldStarts ? this.settings.boldStrength : null;
+    if (wanted === this.drawnBold) return;
+    this.drawnBold = wanted;
+    if (!wanted) return;
+    this.app.workspace.iterateAllLeaves(leaf => {
+      if (leaf.view instanceof MarkdownView) leaf.view.previewMode.rerender(true);
+    });
   }
 
   /** Redraw the reading aids, e.g. when the panel starts or stops covering the note. */
@@ -480,6 +529,10 @@ export default class ReadEasePlugin extends Plugin {
     document.body.toggleClass('readease-cjk-indent', s.cjkIndent);
     document.body.toggleClass('readease-vertical', s.verticalWriting);
     document.body.toggleClass('readease-edit', s.applyInEditor);
+    document.body.toggleClass('readease-bold', s.boldStarts);
+    // from 600 up, many fonts have no visibly heavier face left for ease bold
+    document.body.toggleClass('readease-bold-stroke', !s.aidsOnly && s.fontWeight >= 600);
+    this.redrawForBold();
     const vertical = this.isVertical();
     if (vertical !== this.lastVertical) {
       this.lastVertical = vertical;
@@ -487,6 +540,8 @@ export default class ReadEasePlugin extends Plugin {
     }
     document.body.setCssProps({
       '--readease-bg':        s.backgroundColor,
+      // only built-in themes carry a gradient; the solid colour stays underneath
+      '--readease-bg-image':  this.allThemes()[s.currentTheme]?.backgroundImage ?? 'none',
       '--readease-text':      s.textColor,
       '--readease-margin':    `${s.pageMargin}px`,
       '--readease-font':      s.fontFamily,
@@ -645,16 +700,7 @@ class ReadingSettingsPanel extends FloatingPanel {
     titleDiv.createEl('h2', { text: this.plugin.manifest.name, cls: 'readease-title-text' });
 
     modalEl.toggleClass('readease-minimized', this.minimized);
-    const sizeBtn = stickyHeader.createEl('button', {
-      cls: 'readease-size-btn',
-      attr: { 'aria-label': this.minimized ? 'Expand panel' : 'Minimize panel' }
-    });
-    setIcon(sizeBtn, this.minimized ? 'chevron-up' : 'minus');
-    sizeBtn.addEventListener('mousedown', (e) => { e.stopPropagation(); });
-    sizeBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.setMinimized(!this.minimized);
-    });
+    this.createHeaderButtons(stickyHeader);
 
     // ===== 滾動區 =====
     const scrollArea = contentEl.createDiv({ cls: 'readease-scroll-area' });
@@ -729,6 +775,7 @@ class ReadingSettingsPanel extends FloatingPanel {
       });
       btn.setCssProps({
         '--readease-btn-bg': theme.backgroundColor,
+        '--readease-btn-image': theme.backgroundImage ?? 'none',
         '--readease-btn-fg': theme.textColor
       });
       btn.addEventListener('click', () => { void this.handleThemeClick(key); });
@@ -833,7 +880,7 @@ class ReadingSettingsPanel extends FloatingPanel {
     // ==========================================
     // TAB 2: READING AIDS (reading view and editing mode)
     // ==========================================
-    paneAids.createDiv({ cls: 'readease-theme-hint', text: 'These work in reading view and editing mode' });
+    paneAids.createDiv({ cls: 'readease-theme-hint', text: 'These work in reading view and editing mode, except Ease bold' });
 
     const rulerBlock = paneAids.createDiv();
     rulerBlock.createDiv({ cls: 'section-title', text: 'Ruler' });
@@ -889,6 +936,36 @@ class ReadingSettingsPanel extends FloatingPanel {
       async (v) => { s.paragraphFocus = v; await this.plugin.saveSettings(); this.plugin.applyStyles(); }
     );
 
+    const boldBlock = paneAids.createDiv();
+    boldBlock.createDiv({ cls: 'section-title', text: 'Ease bold' });
+    let strengthRow: HTMLElement | null = null;
+    const enableStrength = (on: boolean) => {
+      strengthRow?.toggleClass('readease-is-off', !on);
+      strengthRow?.toggleAttribute('inert', !on);
+    };
+    this.createToggleRow(
+      boldBlock, 'Ease bold', s.boldStarts,
+      async (v) => {
+        s.boldStarts = v;
+        enableStrength(v);
+        await this.plugin.saveSettings();
+        this.plugin.applyStyles();
+      }
+    );
+    strengthRow = boldBlock.createDiv();
+    this.createDropdownRow(
+      strengthRow, 'Strength',
+      [
+        { value: 'low',    display: 'Low'    },
+        { value: 'medium', display: 'Medium' },
+        { value: 'high',   display: 'High'   },
+      ],
+      s.boldStrength,
+      async (v) => { s.boldStrength = v as BoldStrength; await this.plugin.saveSettings(); this.plugin.applyStyles(); }
+    );
+    enableStrength(s.boldStarts);
+    boldBlock.createDiv({ cls: 'readease-theme-hint', text: 'Bolds the first letters of each word (Latin letters only)' });
+
     const eyeBlock = paneAids.createDiv();
     eyeBlock.createDiv({ cls: 'section-title', text: 'Eye care' });
     this.createSliderWithProgress(
@@ -910,7 +987,7 @@ class ReadingSettingsPanel extends FloatingPanel {
     const paragraphRow = spacingBlock.lastElementChild;
     const verticalRow = cjkBlock.children[2];
     this.readingOnly = [];
-    [paragraphRow, verticalRow].forEach(row => {
+    [paragraphRow, verticalRow, boldBlock].forEach(row => {
       if (!(row instanceof HTMLElement) || !row.parentElement) return;
       const note = row.parentElement.createDiv({ cls: 'readease-theme-hint readease-mode-note', text: 'Reading view only' });
       row.after(note);

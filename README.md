@@ -1,82 +1,145 @@
-# ReadEase — Obsidian Reading Experience Plugin
+# ReadEase — Comfortable reading for Obsidian
 
 [English](README.md) | [繁體中文](ZH-README.md)
 
-> **Transform your Obsidian reading view into a beautifully customised reading environment.**
+> **Make every note comfortable to read, and to write.**
 
-ReadEase gives you a floating settings panel to control every aspect of your reading experience — fonts, spacing, themes, and more — without ever leaving the page you're reading.
+ReadEase puts themes, typography and reading aids in one floating panel. The panel stays beside your note, so you can see each change as you make it, and keep scrolling and typing.
 
-[![Buy Me A Coffee|171x20](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-support-yellow?style=flat&logo=buy-me-a-coffee)](https://buymeacoffee.com/lcpym)
+- **Reading view and editing mode:** use your theme, font and layout while you read, and optionally while you write
+- **Reading aids on their own:** keep your own look and add only a reading ruler, paragraph focus, ease bold or a warm filter
+- **Desktop, tablet and phone:** each kind of device remembers its own settings
+
+![The ReadEase panel beside a note](https://raw.githubusercontent.com/LCPYM/readease-obsidian/main/images/hero-en.jpg)
+
+[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-support-yellow?style=flat&logo=buy-me-a-coffee)](https://buymeacoffee.com/lcpym)
 
 ---
 
-## ✨ Features
+# 🎉 Thank you for 500 downloads — ReadEase 1.2.0 is here
 
-### 🎨 11 Preset Themes
-Switch instantly between curated themes designed for different moods and lighting conditions:
+More than 500 downloads later: thank you for reading with ReadEase. This release adds **4 new themes** to celebrate, along with the changes listed below.
 
-| Light Themes | Dark Themes |
+## 🌸 4 new themes
+
+![Sakura, Matcha, Dawn and Plum with their colours](https://raw.githubusercontent.com/LCPYM/readease-obsidian/main/images/themes-new-en.jpg)
+
+| Theme | Character |
 |---|---|
-| Original | Night |
-| Sepia | Midnight |
-| Gray | Charcoal |
-| Paper | Forest |
-| Calm | Slate |
-| | Coffee |
+| Sakura | Pale cherry-blossom pink |
+| Matcha | Soft tea green |
+| Dawn | A gentle gradient from pink to cream |
+| Plum | Deep purple for dim rooms |
 
-- **Single-click** to switch theme
-- **Double-click** the active theme to reset all customisations back to defaults
-- Themes with custom modifications are marked with ✦
+*The samples use each theme's real colours. Fonts may look different on your device.*
 
-### 🔤 Typography Control
-- **Font size** — 12px to 32px
-- **Font weight** — Light (300) to Bold (700)
-- **Font family** — 50+ fonts across 5 categories:
-  - Design Sans (Futura, Avenir, Helvetica Neue, Optima…)
-  - Modern Sans (Inter, Roboto, Poppins, Nunito, DM Sans…)
-  - Serif (Georgia, Garamond, Baskerville, Playfair Display, Lora…)
-  - Chinese (PingFang, Source Han Sans/Serif, Songti, Kaiti…)
-  - Monospace (Fira Code, JetBrains Mono, Cascadia Code…)
+## ✨ What's new in 1.2.0
 
-### 📐 Spacing & Layout
-- **Line height** — 1.0× to 2.5×
-- **Paragraph spacing** — 0.5em to 2.5em
-- **Letter spacing** — −1px to 3px
-- **Max line width** — 0 (unlimited) to 1200px
-- **Page margin** — 0px to 100px
-- **Text alignment** — Left, Justify, Center
-
-### 🌙 Eye Care
-- **Auto theme** — switch themes by Obsidian's light/dark mode, or by a daily schedule (for example 20:00–07:00)
-- **Warm filter** — a slider that adds a warm tint over the screen to reduce blue light
-
-### 🔎 Reading Aids
-- **Reading ruler** — 1 to 3 lines tall, follows your pointer in reading view or stays fixed in the middle; *Highlight* tints the current line, *Spotlight* dims everything else (on mobile it stays in the middle of the screen)
-- **Paragraph focus** — fades every block except the one you are reading
-- **Readable fonts** — Atkinson Hyperlegible and Lexend, both designed for easier reading
-
-### 🎭 Custom Themes & Per-Note Themes
-- **Custom themes** — save your current typography with your own background and text colors; delete them any time
-- **Export / import** — share themes as plain text between devices or friends
-- **Per-note themes** — set the `readease-theme` property on a note, or add folder rules; the previous theme returns when you leave. Two commands set or remove the property for you
-
-### 🀄 Chinese Reading
-- **First-line indent** — indent paragraphs by two characters in reading view
-- **Vertical writing** *(experimental)* — right-to-left vertical layout in reading view
-
-### ✏️ Editing Mode
-- **Apply in editing mode** *(opt-in)* — use the theme colors, font and layout in the editor too (source mode and live preview); code is left alone
-
-### 🖥️ Smart UI
-- **Floating modal** — stays on screen while you read
-- **Draggable** on desktop — position it anywhere
-- **Bottom sheet** on mobile — slides up from the bottom
-- **Modal opacity** — adjust from 30% to 100% transparent via Plugin Settings
-- **Auto dark/light mode** — modal background follows Obsidian's theme
-- **Per-device settings** — different settings on desktop and mobile automatically
+| Area | Change |
+|---|---|
+| Themes | Sakura, Matcha, Dawn and Plum, 15 preset themes in total |
+| Editing mode | The reading ruler and paragraph focus now work while you write |
+| Reading aids only | New switch and command: keep your usual look and use the aids alone |
+| Ease bold | New: bolds the first letters of each word |
+| Panel | The panel no longer blocks the note. You can scroll and type while it is open, and minimise it to its title bar |
+| Phone and tablet | Opening the panel no longer gets stuck behind the sidebars, and it shrinks by itself when you start typing |
+| Ruler | On/off switch and style are now separate controls |
+| Per-device settings | One profile each for phone, tablet and desktop, so a new screen size no longer resets your settings |
+| Release notes | A one-time pop-up tells you what changed |
 
 ---
 
+## 📚 Features
+
+### 🎨 Themes
+
+![The original eleven themes with their colours](https://raw.githubusercontent.com/LCPYM/readease-obsidian/main/images/themes-classic-en.jpg)
+
+- **Click** a theme to switch to it
+- **Double-click** the active theme to reset your changes to it
+- Themes you have modified are marked with ✦
+
+### 🔤 Typography and layout
+
+| Setting | Range |
+|---|---|
+| Font size | 12–32px |
+| Font weight | 300–700 |
+| Font | 50+ fonts: sans, serif, Chinese and monospace, including Atkinson Hyperlegible and Lexend |
+| Line height | 1.0–2.5 |
+| Paragraph spacing | 0.5–2.5em (reading view) |
+| Letter spacing | −1 to 3px |
+| Line width | 0 (unlimited) to 1200px |
+| Page margin | 0–100px |
+| Alignment | Left, justify, center |
+
+### 📏 Reading ruler
+
+1 to 3 lines tall, as a highlight or a spotlight. It can follow your pointer or text cursor, or stay in place.
+
+![Reading ruler in highlight and spotlight styles](https://raw.githubusercontent.com/LCPYM/readease-obsidian/main/images/ruler-en.jpg)
+
+### 🔎 Paragraph focus
+
+![Paragraph focus](https://raw.githubusercontent.com/LCPYM/readease-obsidian/main/images/focus-en.jpg)
+
+### 🅱️ Ease bold
+
+Bolds the first letters of each word at three strengths. It works in reading view, on Latin letters only; code, maths and headings are left alone.
+
+![Ease bold off and on](https://raw.githubusercontent.com/LCPYM/readease-obsidian/main/images/ease-bold-en.jpg)
+
+### ✏️ Editing mode
+
+Turn on **Apply in editing mode** to use your theme in source mode and live preview. Code is left alone.
+
+![Reading aids in editing mode](https://raw.githubusercontent.com/LCPYM/readease-obsidian/main/images/editing-en.jpg)
+
+### 🧩 Reading aids only
+
+![Reading aids with the usual Obsidian look](https://raw.githubusercontent.com/LCPYM/readease-obsidian/main/images/aids-only-en.jpg)
+
+### 🌙 Eye care
+
+- **Auto theme:** switch by Obsidian's light/dark mode, or on a daily schedule
+- **Warm filter:** a warm tint over the screen to reduce blue light
+
+### 🎭 Custom themes and per-note themes
+
+- Save your typography with your own background and text colours
+- Export and import themes as plain text
+- Set the `readease-theme` property on a note, or add folder rules
+
+### 🀄 Chinese reading
+
+First-line indent, and experimental right-to-left vertical writing in reading view.
+
+![Vertical Chinese text](https://raw.githubusercontent.com/LCPYM/readease-obsidian/main/images/chinese-en.jpg)
+
+### 📱 Phone and tablet
+
+![The panel open and minimised on a phone](https://raw.githubusercontent.com/LCPYM/readease-obsidian/main/images/mobile-en.jpg)
+
+---
+
+## 🎮 How to use
+
+1. Click the **book icon** in the ribbon, or run **Open reading settings** from the command palette
+2. Adjust any setting; changes apply at once
+3. Drag the panel where you like (desktop), or minimise it
+4. Your settings are saved automatically
+
+| Command | What it does |
+|---|---|
+| Open reading settings | Opens the panel |
+| Toggle reading aids only | Switches theme and typography off or on |
+| Toggle ease bold | Switches ease bold off or on |
+| Use current theme for this note | Saves the theme to the note |
+| Remove theme from this note | Removes it |
+
+Panel opacity, custom themes, auto theme times and folder rules are under **Settings → ReadEase**.
+
+---
 ## 🚀 Installation
 
 ### Via Community Plugins *(recommended)*
@@ -95,59 +158,19 @@ Switch instantly between curated themes designed for different moods and lightin
 
 ---
 
-## 🔄 Upgrading from an earlier version
+## 🔄 Upgrading
 
-Your settings are kept. ReadEase merges what you saved with the defaults of new features, so nothing from 1.0.x is lost. Version 1.1 needs Obsidian 1.4.4 or later.
+Your settings are kept. In 1.2.0, per-device settings move to one profile each for phone, tablet and desktop; two computers syncing the same vault share the desktop profile. ReadEase needs Obsidian 1.4.4 or later.
 
-| How you installed | How to update |
-|---|---|
-| Community plugins | Settings → Community plugins → Check for updates → Update |
-| BRAT | BRAT updates beta plugins automatically, or run **Check for updates** in BRAT |
-| Manual | Replace `main.js`, `manifest.json` and `styles.css` in `.obsidian/plugins/readease/` with the files from the [latest release](https://github.com/LCPYM/readease-obsidian/releases). Keep `data.json`, which holds your settings. Then reload Obsidian, or turn the plugin off and on |
-
-### What's new in 1.1
-- **Eye care** — auto theme by system mode or time of day, plus a warm filter
-- **Reading aids** — reading ruler (1–3 lines), paragraph focus, Atkinson Hyperlegible and Lexend fonts
-- **Custom themes** — your own colors, with export and import, and per-note or per-folder themes
-- **Chinese reading** — first-line indent and experimental vertical writing
-- **Editing mode** — optionally use the theme in the editor too
-- **New panel layout** — an *Appearance* tab and a *Reading only* tab, with the editing-mode switch pinned on top
-
-### Changelog (1.1.x)
+## 📜 Earlier releases
 
 | Version | Changes |
 |---|---|
-| 1.1.4 | Fixed the slider fill not lining up with its thumb; the *Line* slider now moves in steps of 0.05 so theme values such as 1.65 and 1.75 are shown correctly; removed the duplicate number box next to each slider |
+| 1.1.4 | Fixed slider alignment; finer line-height steps |
 | 1.1.3 | Fixed clipped dropdowns and slider rows in the desktop panel |
-| 1.1.2 | Compact panel layout with a single scroll area; fixed the mobile panel height |
-| 1.1.1 | Addressed the community review warnings |
+| 1.1.2 | Compact panel layout; fixed the mobile panel height |
+| 1.1.1 | Addressed community review warnings |
 | 1.1.0 | Eye care, reading aids, custom themes, Chinese reading, editing mode, new panel layout |
-
----
-
-## 🎮 How to Use
-
-1. Click the **📖 book icon** in the left ribbon, or use the command palette (`Ctrl/Cmd + P` → *Open reading settings*)
-2. The floating panel appears — adjust any setting and changes apply **instantly**
-3. Switch themes by clicking the theme buttons
-4. Drag the panel to your preferred position (desktop)
-5. Your settings are saved automatically, per device
-
----
-
-## ⚙️ Plugin Settings
-
-Access via **Settings → ReadEase**:
-
-| Setting | Description |
-|---|---|
-| Modal opacity | How transparent the floating panel is (0.3–1.0) |
-| Custom themes | Save, delete, export and import your own themes |
-| Eye care | Auto theme (follow system or by time), the light and dark theme to use, night start and end, warm filter |
-| Reading aids | Reading ruler, follow pointer, ruler height, paragraph focus |
-| Chinese reading | First-line indent, vertical writing (experimental) |
-| Editing mode | Apply the theme in the editor too |
-| Per-note themes | Turn it on or off and set folder rules |
 
 ---
 

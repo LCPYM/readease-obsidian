@@ -1,5 +1,6 @@
 import { App, Notice, PluginSettingTab, Setting } from "obsidian";
 import type { ThemeDef, FolderRule } from "./themes";
+import type { BoldStrength } from "./boldstarts";
 import ReadEasePlugin from "./main";
 import { FONT_OPTIONS } from "./fonts";
 
@@ -33,6 +34,8 @@ export interface ReadEaseSettings {
   rulerFollow: boolean;  // true = follow pointer, false = fixed in the middle
   rulerLines: number;    // 1–3 lines tall
   paragraphFocus: boolean;
+  boldStarts: boolean;   // bold the first letters of Latin words (reading view)
+  boldStrength: BoldStrength;
   // 自訂主題、依筆記套用、中文閱讀
   customThemes: { [id: string]: ThemeDef };
   noteThemes: boolean;
@@ -41,6 +44,7 @@ export interface ReadEaseSettings {
   verticalWriting: boolean;
   applyInEditor: boolean;
   aidsOnly: boolean;  // true = leave the note's look alone
+  lastSeenVersion: string;  // last release whose "what's new" popup was shown
 }
 
 export type AutoThemeMode = 'off' | 'system' | 'schedule';
@@ -69,6 +73,8 @@ export interface DeviceSettings {
   rulerFollow?: boolean;
   rulerLines?: number;
   paragraphFocus?: boolean;
+  boldStarts?: boolean;
+  boldStrength?: BoldStrength;
   warmFilter?: number;
   applyInEditor?: boolean;
   cjkIndent?: boolean;
@@ -115,13 +121,16 @@ export const DEFAULT_SETTINGS: ReadEaseSettings = {
   rulerFollow: true,
   rulerLines: 1,
   paragraphFocus: false,
+  boldStarts: false,
+  boldStrength: 'medium',
   customThemes: {},
   noteThemes: true,
   folderRules: [],
   cjkIndent: false,
   verticalWriting: false,
   applyInEditor: false,
-  aidsOnly: false
+  aidsOnly: false,
+  lastSeenVersion: ''
 }
 
 export const PRESET_THEMES = {
@@ -189,6 +198,46 @@ export const PRESET_THEMES = {
     textAlign: 'left',
     backgroundColor: '#e8f4f8',
     textColor: '#2c5364'
+  },
+  sakura: {
+    name: 'Sakura',
+    fontSize: 16,
+    lineHeight: 1.7,
+    letterSpacing: 0.1,
+    darkMode: false,
+    fontFamily: 'Georgia, serif',
+    fontWeight: 400,
+    paragraphSpacing: 1.2,
+    textAlign: 'left',
+    backgroundColor: '#f8eaea',
+    textColor: '#4d3438'
+  },
+  matcha: {
+    name: 'Matcha',
+    fontSize: 16,
+    lineHeight: 1.7,
+    letterSpacing: 0.2,
+    darkMode: false,
+    fontFamily: 'system-ui',
+    fontWeight: 400,
+    paragraphSpacing: 1.2,
+    textAlign: 'left',
+    backgroundColor: '#e6eed8',
+    textColor: '#33402b'
+  },
+  dawn: {
+    name: 'Dawn',
+    fontSize: 16,
+    lineHeight: 1.75,
+    letterSpacing: 0.2,
+    darkMode: false,
+    fontFamily: 'Georgia, serif',
+    fontWeight: 400,
+    paragraphSpacing: 1.3,
+    textAlign: 'left',
+    backgroundColor: '#f6ebe1',
+    textColor: '#4d3438',
+    backgroundImage: 'linear-gradient(180deg, #f8eaea, #f4ecd8)'
   },
   night: {
     name: 'Night',
@@ -267,6 +316,19 @@ export const PRESET_THEMES = {
     textAlign: 'left',
     backgroundColor: '#2c1810',
     textColor: '#d4b5a0'
+  },
+  plum: {
+    name: 'Plum',
+    fontSize: 16,
+    lineHeight: 1.7,
+    letterSpacing: 0.2,
+    darkMode: true,
+    fontFamily: 'Georgia, serif',
+    fontWeight: 400,
+    paragraphSpacing: 1.25,
+    textAlign: 'left',
+    backgroundColor: '#241c2b',
+    textColor: '#ddd2e4'
   }
 };
 
@@ -598,6 +660,29 @@ export class ReadEaseSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
           this.plugin.applyStyles();
         }));
+
+    new Setting(containerEl)
+      .setName('Ease bold')
+      .setDesc('In reading view, bold the first letters of each word. Latin letters only.')
+      .addToggle(toggle => toggle
+        .setValue(s.boldStarts)
+        .onChange(async (v) => {
+          s.boldStarts = v;
+          await this.plugin.saveSettings();
+          this.plugin.applyStyles();
+        }));
+
+    new Setting(containerEl)
+      .setName('Ease bold strength')
+      .setDesc('How much of each word is bold')
+      .addDropdown(dd => dd
+        .addOptions({ low: 'Low', medium: 'Medium', high: 'High' })
+        .setValue(s.boldStrength)
+        .onChange(async (v) => {
+          s.boldStrength = v as BoldStrength;
+          await this.plugin.saveSettings();
+          this.plugin.applyStyles();
+        }));
   }
 
   private render(): void {
@@ -653,6 +738,7 @@ export class ReadEaseSettingTab extends PluginSettingTab {
       });
       btn.setCssProps({
         '--readease-btn-bg': theme.backgroundColor,
+        '--readease-btn-image': theme.backgroundImage ?? 'none',
         '--readease-btn-fg': theme.textColor
       });
 

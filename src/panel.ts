@@ -26,9 +26,6 @@ export abstract class FloatingPanel {
   open() {
     this.isOpen = true;
     this.modalEl = document.body.createDiv({ cls: ['modal', 'readease-modal'] });
-    const closeBtn = this.modalEl.createDiv({ cls: 'modal-close-button', attr: { 'aria-label': 'Close panel' } });
-    setIcon(closeBtn, 'x');
-    closeBtn.addEventListener('click', () => { this.close(); });
     this.contentEl = this.modalEl.createDiv({ cls: 'modal-content' });
 
     this.modalEl.addEventListener('keydown', (e) => {
@@ -64,6 +61,27 @@ export abstract class FloatingPanel {
     this.onClose();
     this.modalEl.remove();
     this.plugin.refreshAids();
+  }
+
+  /** Minimize and close sit side by side in the title bar, so they always line up. */
+  protected createHeaderButtons(header: HTMLElement) {
+    this.createHeaderButton(
+      header, this.minimized ? 'chevron-up' : 'minus',
+      this.minimized ? 'Expand panel' : 'Minimize panel',
+      () => { this.setMinimized(!this.minimized); }
+    );
+    this.createHeaderButton(header, 'x', 'Close panel', () => { this.close(); });
+  }
+
+  private createHeaderButton(header: HTMLElement, icon: string, label: string, onClick: () => void) {
+    const btn = header.createEl('button', { cls: 'readease-head-btn', attr: { 'aria-label': label } });
+    setIcon(btn, icon);
+    // a press on a button must not start dragging the panel
+    btn.addEventListener('mousedown', (e) => { e.stopPropagation(); });
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onClick();
+    });
   }
 
   /** True while the active note is being edited. */
