@@ -102,7 +102,11 @@ export class ReadingAids {
   /** The middle of the view. */
   private centreProbe(view: HTMLElement): { x: number; y: number } {
     const r = view.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    // if the panel covers the lower part (phone and narrow tablet), use the middle of what is left
+    const panel = document.querySelector('.readease-modal')?.getBoundingClientRect();
+    const covered = panel && panel.width >= r.width * 0.8 && panel.top > r.top && panel.top < r.bottom;
+    const bottom = covered ? panel.top : r.bottom;
+    return { x: r.left + r.width / 2, y: (r.top + bottom) / 2 };
   }
 
   /** The mouse pointer, if it is over the view. */

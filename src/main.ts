@@ -1,4 +1,5 @@
-import { App, Modal, Notice, Platform, Plugin, Setting } from 'obsidian';
+import { Notice, Platform, Plugin, Setting, setIcon } from 'obsidian';
+import { FloatingPanel } from './panel';
 import { DEFAULT_SETTINGS, ReadEaseSettings, ReadEaseSettingTab, PRESET_THEMES, AutoThemeMode, RulerStyle } from './settings';
 import { DeviceKind, findLegacyId } from './devices';
 import { ThemeDef, parseThemeExport, resolveThemeKey, matchFolderRule } from './themes';
@@ -17,7 +18,7 @@ const STYLE_VARS = [
 export default class ReadEasePlugin extends Plugin {
   settings: ReadEaseSettings;
   private deviceId: DeviceKind;
-  settingsModal: ReadingSettingsModal | null = null;
+  settingsModal: ReadingSettingsPanel | null = null;
   aids?: ReadingAids;
   private lastAutoTarget: string | null = null;
   /** Theme to return to after a note-specific theme; null when no note theme is active. */
@@ -27,11 +28,12 @@ export default class ReadEasePlugin extends Plugin {
   openSettingsModal() {
     // 若已有實例且是開著的，只重新繪製內容
     if (this.settingsModal) {
+      this.settingsModal.setMinimized(false);
       this.settingsModal.onOpen();
       return;
     }
     // 否則建立新實例
-    this.settingsModal = new ReadingSettingsModal(this.app, this);
+    this.settingsModal = new ReadingSettingsPanel(this);
     this.settingsModal.open();
   }
 
@@ -235,6 +237,11 @@ export default class ReadEasePlugin extends Plugin {
       themeCustomizations: s.themeCustomizations,
       ...own
     };
+  }
+
+  /** Redraw the reading aids, e.g. when the panel starts or stops covering the note. */
+  refreshAids() {
+    this.aids?.update();
   }
 
   isVertical(): boolean {
@@ -502,21 +509,17 @@ export default class ReadEasePlugin extends Plugin {
 }
 
 // ============================================================
-// ReadingSettingsModal
+// ReadingSettingsPanel
 // ============================================================
-class ReadingSettingsModal extends Modal {
-  plugin: ReadEasePlugin;
+class ReadingSettingsPanel extends FloatingPanel {
   private lastClickTime: Record<string, number> = {};
   private dragging = false;
   private offsetX  = 0;
   private offsetY  = 0;
   private tab: 'look' | 'aids' = 'look';
 
-  constructor(app: App, plugin: ReadEasePlugin) {
-    super(app);
-    this.plugin = plugin;
-  }
-
+  // controls that only do something in reading view, and the notes explaining why
+  private readingOnly: HTMLElement[] = [];
   /** 儲存自訂值、寫入設定並重新套用樣式 */
   private async commit() {
     this.plugin.saveThemeCustomization();
@@ -624,7 +627,6 @@ class ReadingSettingsModal extends Modal {
 
     const isMobile = window.innerWidth < 768;
     modalEl.addClass('readease-modal');
-    this.containerEl.addClass('readease-modal-container');
     modalEl.toggleClass('readease-modal-mobile', isMobile);
     modalEl.toggleClass('readease-modal-desktop', !isMobile);
     modalEl.setCssProps({
@@ -641,6 +643,18 @@ class ReadingSettingsModal extends Modal {
     const titleDiv = stickyHeader.createDiv({ cls: 'readease-title' });
     titleDiv.createSpan({ text: '☰', cls: 'readease-title-icon' });
     titleDiv.createEl('h2', { text: this.plugin.manifest.name, cls: 'readease-title-text' });
+
+    modalEl.toggleClass('readease-minimized', this.minimized);
+    const sizeBtn = stickyHeader.createEl('button', {
+      cls: 'readease-size-btn',
+      attr: { 'aria-label': this.minimized ? 'Expand panel' : 'Minimize panel' }
+    });
+    setIcon(sizeBtn, this.minimized ? 'chevron-up' : 'minus');
+    sizeBtn.addEventListener('mousedown', (e) => { e.stopPropagation(); });
+    sizeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setMinimized(!this.minimized);
+    });
 
     // ===== 滾動區 =====
     const scrollArea = contentEl.createDiv({ cls: 'readease-scroll-area' });
@@ -892,7 +906,31 @@ class ReadingSettingsModal extends Modal {
     });
     if (off) lookHint.setText('Reading aids only is on. Theme and typography are not applied.');
 
+    // Paragraph spacing and vertical writing have no effect while editing
+    const paragraphRow = spacingBlock.lastElementChild;
+    const verticalRow = cjkBlock.children[2];
+    this.readingOnly = [];
+    [paragraphRow, verticalRow].forEach(row => {
+      if (!(row instanceof HTMLElement) || !row.parentElement) return;
+      const note = row.parentElement.createDiv({ cls: 'readease-theme-hint readease-mode-note', text: 'Reading view only' });
+      row.after(note);
+      this.readingOnly.push(row, note);
+    });
+    this.onViewChange();
+
     showTab(this.tab);
+  }
+
+  protected onViewChange() {
+    const editing = this.isEditing();
+    this.readingOnly.forEach(el => {
+      if (el.hasClass('readease-mode-note')) {
+        el.toggleClass('is-shown', editing);
+        return;
+      }
+      el.toggleClass('readease-is-off', editing);
+      el.toggleAttribute('inert', editing);
+    });
   }
 
   onMouseDown(e: MouseEvent) {
@@ -910,15 +948,7 @@ class ReadingSettingsModal extends Modal {
   // 使用箭頭函式屬性，確保 add / removeEventListener 用的是同一個參照
   private onMouseMove = (e: MouseEvent) => {
     if (!this.dragging) return;
-    const x    = e.clientX - this.offsetX;
-    const y    = e.clientY - this.offsetY;
-    const maxX = window.innerWidth  - this.modalEl.offsetWidth;
-    const maxY = window.innerHeight - this.modalEl.offsetHeight;
-    this.modalEl.setCssProps({
-      '--readease-left': `${Math.max(0, Math.min(x, maxX))}px`,
-      '--readease-top':  `${Math.max(0, Math.min(y, maxY))}px`
-    });
-    this.modalEl.addClass('readease-modal-moved');
+    this.moveTo(e.clientX - this.offsetX, e.clientY - this.offsetY);
   };
 
   private onMouseUp = () => {

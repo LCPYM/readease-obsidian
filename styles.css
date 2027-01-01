@@ -262,19 +262,6 @@
   border-color: rgba(255,69,58,0.3);
 }
 
-/* ===== 電腦版：無遮罩 ===== */
-@media (min-width: 768px) {
-  .modal-container.readease-modal-container { pointer-events: none; }
-  .modal-container.readease-modal-container .modal-bg { display: none !important; }
-}
-/* ===== 手機版：半透明遮罩 ===== */
-@media (max-width: 767px) {
-  .modal-container.readease-modal-container .modal-bg {
-    background: rgba(0,0,0,0.3) !important;
-  }
-}
-    
-
 /* ===== Reading view: values are CSS variables set by the plugin ===== */
 body.readease-active .markdown-reading-view {
   background-color: var(--readease-bg) !important;
@@ -332,7 +319,7 @@ body.readease-active .markdown-reading-view a {
   backdrop-filter: blur(40px) saturate(180%);
   -webkit-backdrop-filter: blur(40px) saturate(180%);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-  z-index: 1000;
+  z-index: 48; /* above the note and reading aids, below Obsidian's own dialogs (50) */
   pointer-events: all;
 }
 .theme-dark .modal.readease-modal {
@@ -891,4 +878,45 @@ body.readease-active.readease-edit.readease-cjk-indent .markdown-source-view.mod
   color: var(--text-normal);
   font-variant-numeric: tabular-nums;
   min-width: 52px;
+}
+
+/* ===== Panel: minimize button and title bar only ===== */
+.modal.readease-modal .readease-size-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  flex-shrink: 0;
+  cursor: pointer !important;
+}
+.modal.readease-modal .readease-size-btn * {
+  cursor: pointer !important;
+  pointer-events: none;
+}
+.modal.readease-modal.readease-minimized .readease-pin,
+.modal.readease-modal.readease-minimized .readease-scroll-area {
+  display: none;
+}
+.modal.readease-modal-desktop.readease-minimized {
+  min-height: 0;
+}
+/* phone and narrow tablet: a small bar near the top, clear of the keyboard */
+.modal.readease-modal-mobile.readease-minimized {
+  top: calc(env(safe-area-inset-top) + 56px);
+  right: 8px;
+  bottom: auto;
+  left: auto;
+  width: 220px;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  border-radius: 16px;
+}
+.reading-settings-modal .readease-mode-note {
+  display: none;
+}
+.reading-settings-modal .readease-mode-note.is-shown {
+  display: block;
 }
