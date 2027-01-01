@@ -1,5 +1,6 @@
 import { App, Modal, Notice, Platform, Plugin, Setting } from 'obsidian';
-import { DEFAULT_SETTINGS, ReadEaseSettings, ReadEaseSettingTab, PRESET_THEMES, DeviceSettings, AutoThemeMode, RulerStyle } from './settings';
+import { DEFAULT_SETTINGS, ReadEaseSettings, ReadEaseSettingTab, PRESET_THEMES, AutoThemeMode, RulerStyle } from './settings';
+import { DeviceKind, findLegacyId } from './devices';
 import { ThemeDef, parseThemeExport, resolveThemeKey, matchFolderRule } from './themes';
 import { FONT_OPTIONS } from './fonts';
 import { ensureWebFont, unloadWebFonts } from './webfonts';
@@ -15,7 +16,7 @@ const STYLE_VARS = [
 
 export default class ReadEasePlugin extends Plugin {
   settings: ReadEaseSettings;
-  private deviceId: string;
+  private deviceId: DeviceKind;
   settingsModal: ReadingSettingsModal | null = null;
   aids?: ReadingAids;
   private lastAutoTarget: string | null = null;
@@ -36,12 +37,13 @@ export default class ReadEasePlugin extends Plugin {
 
   async onload() {
     await this.loadSettings();
-    this.deviceId = this.getDeviceId();
-    this.loadDeviceSettings();
+    this.deviceId = this.getDeviceKind();
+    const isNewProfile = !this.settings.deviceSettings[this.deviceId];
+    const isNewDevice = !this.loadDeviceSettings();
 
-    if (!this.settings.deviceSettings[this.deviceId]) {
-      this.detectAndApplySystemTheme();
-    }
+    if (isNewDevice) this.detectAndApplySystemTheme();
+    // store the profile at once, so later changes on other devices cannot leak into it
+    else if (isNewProfile) await this.saveSettings();
 
     this.addRibbonIcon('book-open', 'Reading settings', () => {
       this.openSettingsModal();
@@ -127,12 +129,26 @@ export default class ReadEasePlugin extends Plugin {
   }
 
   async saveSettings() {
-    // While a note-specific theme is showing, keep the saved device settings on the real theme
-    if (this.overrideBase === null) this.saveDeviceSettings();
+    this.saveDeviceSettings();
     await this.saveData(this.settings);
   }
 
-  getDeviceId(): string {
+  /** Another device's changes arrived through sync: reload, so we don't write old data over them. */
+  async onExternalSettingsChange() {
+    await this.loadSettings();
+    this.overrideBase = null;
+    this.loadDeviceSettings();
+    this.applyStyles();
+    this.applyNoteTheme();
+    this.settingsModal?.onOpen();
+  }
+
+  getDeviceKind(): DeviceKind {
+    return Platform.isPhone ? 'phone' : Platform.isTablet ? 'tablet' : 'desktop';
+  }
+
+  /** The id this screen was saved under before 1.2.0. */
+  private getLegacyDeviceId(): string {
     const os = Platform.isIosApp ? 'ios'
       : Platform.isAndroidApp ? 'android'
       : Platform.isMacOS ? 'mac'
@@ -143,44 +159,82 @@ export default class ReadEasePlugin extends Plugin {
     return id.replace(/[^a-zA-Z0-9_]/g, '_');
   }
 
-  loadDeviceSettings() {
-    const deviceConfig = this.settings.deviceSettings[this.deviceId];
-    if (deviceConfig) {
-      this.settings.fontSize            = deviceConfig.fontSize;
-      this.settings.lineHeight          = deviceConfig.lineHeight;
-      this.settings.letterSpacing       = deviceConfig.letterSpacing;
-      this.settings.fontFamily          = deviceConfig.fontFamily;
-      this.settings.fontWeight          = deviceConfig.fontWeight;
-      this.settings.paragraphSpacing    = deviceConfig.paragraphSpacing;
-      this.settings.maxWidth            = deviceConfig.maxWidth;
-      this.settings.pageMargin          = deviceConfig.pageMargin;
-      this.settings.textAlign           = deviceConfig.textAlign;
-      this.settings.backgroundColor     = deviceConfig.backgroundColor;
-      this.settings.textColor           = deviceConfig.textColor;
-      this.settings.currentTheme        = deviceConfig.currentTheme;
-      this.settings.themeCustomizations = deviceConfig.themeCustomizations || {};
-      this.settings.aidsOnly            = deviceConfig.aidsOnly ?? false;
-    }
+  /**
+   * Use this kind of device's profile, or start from what 1.1.x saved for it.
+   * Old entries are kept, so each device can still find its own and a downgrade still works.
+   * Returns false when nothing was saved for this kind of device.
+   */
+  loadDeviceSettings(): boolean {
+    const saved = this.settings.deviceSettings;
+    const legacyId = findLegacyId(Object.keys(saved), this.getLegacyDeviceId(), this.deviceId);
+    const config = saved[this.deviceId] ?? (legacyId ? saved[legacyId] : undefined);
+    if (!config) return false;
+
+    const s = this.settings;
+    s.fontSize            = config.fontSize;
+    s.lineHeight          = config.lineHeight;
+    s.letterSpacing       = config.letterSpacing;
+    s.fontFamily          = config.fontFamily;
+    s.fontWeight          = config.fontWeight;
+    s.paragraphSpacing    = config.paragraphSpacing;
+    s.maxWidth            = config.maxWidth;
+    s.pageMargin          = config.pageMargin;
+    s.textAlign           = config.textAlign;
+    s.backgroundColor     = config.backgroundColor;
+    s.textColor           = config.textColor;
+    s.currentTheme        = config.currentTheme;
+    // a copy, so that editing this profile leaves the old entry as it was
+    s.themeCustomizations = { ...(config.themeCustomizations ?? {}) };
+    s.aidsOnly            = config.aidsOnly        ?? s.aidsOnly;
+    s.rulerMode           = config.rulerMode       ?? s.rulerMode;
+    s.rulerStyle          = config.rulerStyle      ?? s.rulerStyle;
+    s.rulerFollow         = config.rulerFollow     ?? s.rulerFollow;
+    s.rulerLines          = config.rulerLines      ?? s.rulerLines;
+    s.paragraphFocus      = config.paragraphFocus  ?? s.paragraphFocus;
+    s.warmFilter          = config.warmFilter      ?? s.warmFilter;
+    s.applyInEditor       = config.applyInEditor   ?? s.applyInEditor;
+    s.cjkIndent           = config.cjkIndent       ?? s.cjkIndent;
+    s.verticalWriting     = config.verticalWriting ?? s.verticalWriting;
+    return true;
   }
 
   saveDeviceSettings() {
-    const deviceConfig: DeviceSettings = {
-      fontSize:            this.settings.fontSize,
-      lineHeight:          this.settings.lineHeight,
-      letterSpacing:       this.settings.letterSpacing,
-      fontFamily:          this.settings.fontFamily,
-      fontWeight:          this.settings.fontWeight,
-      paragraphSpacing:    this.settings.paragraphSpacing,
-      maxWidth:            this.settings.maxWidth,
-      pageMargin:          this.settings.pageMargin,
-      textAlign:           this.settings.textAlign,
-      backgroundColor:     this.settings.backgroundColor,
-      textColor:           this.settings.textColor,
-      currentTheme:        this.settings.currentTheme,
-      themeCustomizations: this.settings.themeCustomizations,
-      aidsOnly:            this.settings.aidsOnly
+    const s = this.settings;
+    // switches and reading aids: saved even while a note theme is showing
+    const own = {
+      aidsOnly:        s.aidsOnly,
+      rulerMode:       s.rulerMode,
+      rulerStyle:      s.rulerStyle,
+      rulerFollow:     s.rulerFollow,
+      rulerLines:      s.rulerLines,
+      paragraphFocus:  s.paragraphFocus,
+      warmFilter:      s.warmFilter,
+      applyInEditor:   s.applyInEditor,
+      cjkIndent:       s.cjkIndent,
+      verticalWriting: s.verticalWriting,
     };
-    this.settings.deviceSettings[this.deviceId] = deviceConfig;
+    // While a note-specific theme is showing, keep the saved look on the real theme
+    if (this.overrideBase !== null) {
+      const saved = s.deviceSettings[this.deviceId];
+      if (saved) Object.assign(saved, own);
+      return;
+    }
+    s.deviceSettings[this.deviceId] = {
+      fontSize:            s.fontSize,
+      lineHeight:          s.lineHeight,
+      letterSpacing:       s.letterSpacing,
+      fontFamily:          s.fontFamily,
+      fontWeight:          s.fontWeight,
+      paragraphSpacing:    s.paragraphSpacing,
+      maxWidth:            s.maxWidth,
+      pageMargin:          s.pageMargin,
+      textAlign:           s.textAlign,
+      backgroundColor:     s.backgroundColor,
+      textColor:           s.textColor,
+      currentTheme:        s.currentTheme,
+      themeCustomizations: s.themeCustomizations,
+      ...own
+    };
   }
 
   isVertical(): boolean {
@@ -190,9 +244,6 @@ export default class ReadEasePlugin extends Plugin {
   /** Master switch: on leaves notes as Obsidian shows them; reading aids and warm filter stay. */
   async setAidsOnly(value: boolean) {
     this.settings.aidsOnly = value;
-    // saveSettings() skips the device entry while a note theme is showing, so set it here
-    const device = this.settings.deviceSettings[this.deviceId];
-    if (device) device.aidsOnly = value;
     await this.saveSettings();
     this.applyStyles();
     this.settingsModal?.onOpen();

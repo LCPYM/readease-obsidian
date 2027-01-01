@@ -47,6 +47,7 @@ export type AutoThemeMode = 'off' | 'system' | 'schedule';
 export type RulerStyle = 'highlight' | 'spotlight';
 export type RulerMode = 'off' | RulerStyle;
 
+/** What each kind of device keeps for itself. Everything else is shared. */
 export interface DeviceSettings {
   fontSize: number;
   lineHeight: number;
@@ -61,7 +62,17 @@ export interface DeviceSettings {
   textColor: string;
   currentTheme: string;
   themeCustomizations: { [themeName: string]: ThemeCustomization };
-  aidsOnly?: boolean;  // missing in data saved before 1.2.0
+  // the rest is missing in data saved before 1.2.0
+  aidsOnly?: boolean;
+  rulerMode?: RulerMode;
+  rulerStyle?: RulerStyle;
+  rulerFollow?: boolean;
+  rulerLines?: number;
+  paragraphFocus?: boolean;
+  warmFilter?: number;
+  applyInEditor?: boolean;
+  cjkIndent?: boolean;
+  verticalWriting?: boolean;
 }
 
 export interface ThemeCustomization {
@@ -597,7 +608,7 @@ export class ReadEaseSettingTab extends PluginSettingTab {
     containerEl.empty();
 
     containerEl.createEl('p', {
-      text: `Current device: ${this.plugin.getDeviceId()}`,
+      text: `This device: ${this.plugin.getDeviceKind()}. Appearance and reading aids are saved separately for phones, tablets and computers.`,
       cls: 'setting-item-description'
     });
 
